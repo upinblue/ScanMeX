@@ -19,7 +19,7 @@ public static class WindowsSigning
             if (files.Length > 0)
             {
                 Cli.Run("signtool",
-                    $"sign /tr http://timestamp.globalsign.com/tsa/r6advanced1 /td sha256 /fd sha256 /a /as {files}");
+                    $"sign /tr http://timestamp.digicert.com /td sha256 /fd sha256 /a /as {files}");
             }
         }
     }
@@ -60,6 +60,6 @@ public static class WindowsSigning
     public static void SignFile(string path)
     {
         Cli.Run(SignToolPath,
-            $"sign /tr http://timestamp.globalsign.com/tsa/r6advanced1 /td sha256 /fd sha256 /a \"{path}\"");
+            $"sign /tr http://timestamp.digicert.com /td sha256 /fd sha256 /a \"{path}\"");
     }
 }
