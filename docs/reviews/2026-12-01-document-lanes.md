@@ -23,7 +23,7 @@ In this last round:
 | 4. Right to left | Driven in Hebrew; the rows needed no fix. The mirroring moved into `LaneLayout.MirrorX`/`Mirror` and is under test. Found and fixed on the way: **a crash on removing a control in a right-to-left window** (`WinFormsEtoPlatform.AttachDpiDependency`). |
 | 5. Mixed DPI, touch, touchpad | Touch: found and fixed (a sideways swipe moved a page). Mixed DPI and a real touchpad: not possible here, see below. |
 | 6. Cost while a scan arrives | Measured at 1000 pages; no change justified. Numbers in `CLAUDE.md`. |
-| 7. Release notes | `docs/releases/unreleased.md`, "Added -- documents as rows". |
+| 7. Release notes | `docs/releases/1.2.0.0.md`, "Show each document as one row". |
 | 8. German UI, Release build | Checked. |
 | 9. This record | The earlier assessment and the screenshots nothing refers to any more are removed. |
 

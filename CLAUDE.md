@@ -894,7 +894,7 @@ Measured on the customer's paperwork, Release build, i5-14400: 300 dpi 153 → 5
 247. Held to two threads it is still 136 → 153 and 55 → 75, which is the check that mattered — the work
 is spread rather than reduced, so a machine with nothing to spread it over had to be shown not to
 regress. Total CPU time per page goes *up* by 66–88%; the application used 1.2 of 16 threads during a
-scan and now uses 7 to 9. `docs/releases/unreleased.md` carries the full figures and the approaches that
+scan and now uses 7 to 9. `docs/reviews/2026-12-01-release-1.2.0.0-working-notes.md` carries the full figures and the approaches that
 were measured and rejected — a GPU, a cheaper downscale, storing pages as JPEG, holding grayscale as
 8-bit, and ImageSharp.
 
@@ -953,6 +953,11 @@ card behind.
   naming a target the moment the documents did not all go to the same one. Finding the earlier card and
   replacing it happen in one step on the UI thread, because documents finish on background threads.
   **Failures are never merged**: each is a document someone has to do something about.
+- **A progress card for an operation that is already finished is dropped as it is shown**
+  (`NotificationManager.Show`). The view hides itself from `Finished`, which had fired before the view
+  existed, and in its constructor it has no manager to hide from yet -- so a local write quick enough to
+  finish first left a "Saving ..." card on screen for good beside documents reading "Filed locally",
+  one per document, until the corner buttons were pushed off the window. `ProgressNotificationTests` pins it.
 - Nothing here is announced to a screen reader per step. Sixteen announcements for sixteen documents is
   noise; the arrival of a document and the outcome are what is announced.
 

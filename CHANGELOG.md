@@ -8,6 +8,28 @@ available at https://github.com/cyanfish/naps2/blob/master/CHANGELOG.md
 
 ---
 
+## 1.2.0.0 — 1 December 2026
+
+Full notes: [`docs/releases/1.2.0.0.md`](docs/releases/1.2.0.0.md)
+
+- New: every document can be shown as one row of pages that scrolls sideways (off by default; button beside
+  the page-number button, or **Show each document as one row** in Settings; lockable by an administrator).
+- New: documents can be collapsed to their first page, and Ctrl+Page Up / Ctrl+Page Down jump from document
+  to document.
+- New: pasted pages go behind the selection and join its document; **Split document here** and **Merge with
+  previous document** repair a missed or wrong separator.
+- New: the window names the step a batch is in while it is filed, and a run of documents shows one
+  notification instead of one each.
+- Improved: a scanned stack is filed three to four times faster (300 dpi 153 → 517 pages a minute, 600 dpi
+  63 → 247), with the same barcode results and the same page order.
+- Improved: a new look in up in blue's design language, a toolbar ordered by the work, Windows contrast
+  themes respected, brief motion for new, filed and removed documents.
+- Improved: cleaner thumbnails, and the console reports what each page cost and when a blank page was dropped.
+- Fixed: "Saving ..." notifications stayed on screen for ever after a quick local write, beside documents that
+  already read "Filed locally". Only the notification was wrong; the files were written correctly.
+
+---
+
 ## 1.1.2.0 — 16 September 2026
 
 Full notes: [`docs/releases/1.1.2.0.md`](docs/releases/1.1.2.0.md)
