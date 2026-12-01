@@ -141,8 +141,7 @@ public class DesktopCommands
         ToggleLanes = new ActionCommand(() => _desktopFormProvider.DesktopForm.ToggleLanes())
         {
             Text = UiStrings.DocumentLanes,
-            // PROTOTYPE: a stand-in; the toggle needs an icon of its own.
-            IconName = "arrow_switch_small"
+            IconName = "document_lanes_small"
         };
         SaveSelectedPdf = new ActionCommand(imageListActions.SaveSelectedAsPdf)
         {

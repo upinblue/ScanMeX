@@ -1730,6 +1730,9 @@
   <data name="LanesUnassignedPages" xml:space="preserve">
     <value>Pages without a document</value>
   </data>
+  <data name="LanesRowName" xml:space="preserve">
+    <value>Pages, row {0} of {1}</value>
+  </data>
   <data name="DocumentActivityWriting" xml:space="preserve">
     <value>Writing the file...</value>
   </data>

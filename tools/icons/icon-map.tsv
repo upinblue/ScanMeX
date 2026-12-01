@@ -98,6 +98,8 @@ zoom_out	zoom_out
 zoom_actual	ratio_one_to_one
 # The toggle beside the zoom buttons that numbers the pages within their document.
 page_numbers	number_symbol
+# The toggle beside them that shows each document as one row of pages instead of a wrapping grid.
+document_lanes	layout_row_two
 large_tiles	grid
 application_side_list	panel_left
 application_cascade	square_multiple

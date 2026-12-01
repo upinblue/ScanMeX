@@ -2672,6 +2672,26 @@ namespace NAPS2 {
         /// <summary>
         ///   Looks up a localized resource of type System.Byte[].
         /// </summary>
+        internal static byte[] document_lanes {
+            get {
+                object obj = ResourceManager.GetObject("document_lanes", resourceCulture);
+                return ((byte[])(obj));
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized resource of type System.Byte[].
+        /// </summary>
+        internal static byte[] document_lanes_small {
+            get {
+                object obj = ResourceManager.GetObject("document_lanes_small", resourceCulture);
+                return ((byte[])(obj));
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized resource of type System.Byte[].
+        /// </summary>
         internal static byte[] zoom_in {
             get {
                 object obj = ResourceManager.GetObject("zoom_in", resourceCulture);

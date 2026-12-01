@@ -12,7 +12,7 @@ using Lane = NAPS2.EtoForms.Widgets.LaneLayout.Lane;
 namespace NAPS2.EtoForms.WinForms;
 
 /// <summary>
-/// PROTOTYPE. The page canvas as lanes: every section is one row of pages that scrolls sideways on its
+/// The page canvas as lanes: every section is one row of pages that scrolls sideways on its
 /// own, and the rows are stacked. The counterpart to <see cref="WinFormsListView{T}"/>, which wraps the
 /// pages of a section into a grid.
 /// </summary>
@@ -27,12 +27,7 @@ namespace NAPS2.EtoForms.WinForms;
 /// </remarks>
 public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T : notnull
 {
-    private const int PageNumberTextPadding = 6;
-    private const int PageNumberSelectionPadding = 3;
-    private const int PageShadowDepth = 3;
-    private static readonly StringFormat PageNumberLabelFormat = new()
-        { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
-
+    private readonly PageCanvasPainter _painter;
     private readonly Canvas _canvas;
     private readonly VScrollBar _vbar;
     private readonly Eto.Forms.Control _etoControl;
@@ -63,6 +58,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
     private int _imageBoxH;
     private int _labelHeight;
     private bool _layoutPageNumbers;
+    private bool _wasWrapped;
 
     // Pointer state.
     private Point _mouseDown;
@@ -83,6 +79,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
     public WinFormsLanesView(ListViewBehavior<T> behavior)
     {
         _behavior = behavior;
+        _painter = new PageCanvasPainter(behavior.ColorScheme);
         _layout = LaneLayout.Build([], 0, _ => 1, new LaneLayout.Metrics(0, 1, 0, 0, 0));
         _automation = new LanesAutomation(this);
         _canvas = new Canvas(this) { AllowDrop = behavior.AllowDragDrop, TabStop = true };
@@ -100,10 +97,9 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         EtoPlatform.Current.AttachDpiDependency(_etoControl, scale =>
         {
             _dpiScale = scale;
-            _sectionIcons.Clear();
+            _painter.DpiScale = scale;
             Relayout();
         });
-        StartBenchHook();
     }
 
     // ---------- IListView ----------
@@ -163,7 +159,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         {
             if (lane.Section != null)
             {
-                _canvas.Invalidate(_layout.HeaderRect(lane).ToSD());
+                _canvas.Invalidate(Dev(_layout.HeaderRect(lane)));
             }
         }
     }
@@ -242,6 +238,25 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
 
     public void ScrollTo(int index) => EnsureVisible(index);
 
+    public (int First, int Last) GetVisibleRange()
+    {
+        int first = -1, last = -1;
+        foreach (var lane in _layout.VisibleLanes())
+        {
+            var (from, end) = _layout.VisibleCells(lane);
+            if (end <= from)
+            {
+                continue;
+            }
+            if (first < 0)
+            {
+                first = lane.Start + from;
+            }
+            last = lane.Start + end - 1;
+        }
+        return (first, last);
+    }
+
     private void ScrollToSelection()
     {
         int first = FirstSelectedIndex();
@@ -299,30 +314,14 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
 
     // ---------- layout ----------
 
-    private int Px(float epx) => (int) Math.Round(epx * _dpiScale);
+    private int Px(float epx) => _painter.Px(epx);
 
-    private string LabelFor(int index)
-    {
-        var section = index < _layout.ItemCount ? _layout.LaneOf(index).Section : null;
-        return section?.CollapsedLabel ?? (section != null
-            ? $"{index - section.StartIndex + 1} / {section.Count}"
-            : $"{index + 1} / {_items.Count}");
-    }
+    private string LabelFor(int index) => PageCanvasPainter.PageLabel(
+        index < _layout.ItemCount ? _layout.LaneOf(index).Section : null, index, _items.Count);
 
-    /// <summary>The size a page is drawn at, by the same rules as the grid.</summary>
-    private Size MeasurePage(Image image)
-    {
-        if (_layoutPageNumbers)
-        {
-            float scale = Math.Min((float) _imageBoxW / image.Width,
-                (float) (_imageBoxH - _labelHeight) / image.Height);
-            return new Size(Math.Max(1, (int) Math.Round(image.Width * scale)),
-                Math.Max(1, (int) Math.Round(image.Height * scale)));
-        }
-        return image.Width > image.Height
-            ? new Size(_imageBoxW, Math.Max(1, (int) Math.Round(_imageBoxW * (image.Height / (double) image.Width))))
-            : new Size(Math.Max(1, (int) Math.Round(_imageBoxH * (image.Width / (double) image.Height))), _imageBoxH);
-    }
+    /// <summary>The size a page is drawn at -- the grid's rules, which are the painter's.</summary>
+    private Size MeasurePage(Image image) =>
+        PageCanvasPainter.MeasurePage(image.Width, image.Height, _imageBoxW, _imageBoxH, _labelHeight);
 
     /// <summary>
     /// Works out every lane's place. Runs after any change to the items, the sections, the page size or
@@ -336,14 +335,13 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         _layoutPageNumbers = _behavior.ShowPageNumbers;
         _imageBoxW = Px(_imageSize.Width);
         _imageBoxH = Px(_imageSize.Height);
-        _labelHeight = _layoutPageNumbers
-            ? TextRenderer.MeasureText("0 / 0", font).Height + Px(PageNumberTextPadding)
-            : 0;
+        _labelHeight = _painter.LabelOffset(font, _layoutPageNumbers);
         _cellPad = Px(LeonardoTokens.Space.S);
         var metrics = new LaneLayout.Metrics(
             HeaderHeight: Math.Max(Px(LeonardoTokens.Size.Icon), font.Height) + 2 * Px(LeonardoTokens.Space.S),
             CellHeight: _imageBoxH + 2 * _cellPad,
-            StripHeight: Px(LeonardoTokens.Space.S),
+            // The scroll bar's whole hit area; what is drawn in it is a few pixels.
+            StripHeight: Px(LeonardoTokens.Space.M),
             LaneGap: Px(LeonardoTokens.Space.S),
             Margin: Px(LeonardoTokens.Space.S),
             // Room to scroll the last lane clear of the buttons laid over the bottom of the canvas.
@@ -359,6 +357,13 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         int minCell = _layoutPageNumbers ? _labelHeight * 3 : 0;
         _layout = LaneLayout.Build(_sections, _items.Count,
             i => Math.Max(_pageSizes[i].Width, minCell) + 2 * _cellPad, metrics, _layout);
+        if (_layout.IsWrapped != _wasWrapped)
+        {
+            _wasWrapped = _layout.IsWrapped;
+            ScanConsole.App(_wasWrapped
+                ? $"The canvas holds {_items.Count} page(s) that belong to no document, so there is no row for them to be: they wrap into rows that fit the window."
+                : "The canvas has documents to show again; each is one row.");
+        }
         foreach (var section in _layout.Truncated)
         {
             // The same guard, and the same sentence, as the grid's.
@@ -377,13 +382,29 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
     private void UpdateViewport()
     {
         var client = _canvas.ClientSize;
-        bool needBar = _layout.ContentHeight > client.Height;
-        if (_vbar.Visible != needBar)
+        _vbar.Dock = IsRtl ? System.Windows.Forms.DockStyle.Left : System.Windows.Forms.DockStyle.Right;
+        bool reflowed = false;
+        // Whether the bar shows decides the width, which decides how wrapped rows break, which decides
+        // whether the bar shows: settled in a pass or two, and three is the most it has ever taken.
+        for (int pass = 0; pass < 3; pass++)
         {
-            _vbar.Visible = needBar;
+            bool needBar = _layout.ContentHeight > client.Height;
+            if (_vbar.Visible != needBar)
+            {
+                _vbar.Visible = needBar;
+            }
+            reflowed |= _layout.SetViewport(client.Width - (needBar ? _vbar.Width : 0), client.Height);
+            if ((_layout.ContentHeight > client.Height) == needBar)
+            {
+                break;
+            }
         }
-        _layout.SetViewport(client.Width - (needBar ? _vbar.Width : 0), client.Height);
         SyncScrollBar();
+        if (reflowed)
+        {
+            _canvas.Invalidate();
+            _automation.StructureChanged();
+        }
     }
 
     private void SyncScrollBar()
@@ -415,7 +436,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
     {
         if (_layout.SetScrollX(lane, value))
         {
-            var rect = _layout.LaneRect(lane).ToSD();
+            var rect = Dev(_layout.LaneRect(lane));
             _canvas.Invalidate(new Rectangle(0, rect.Top, _canvas.ClientSize.Width, rect.Height));
         }
     }
@@ -429,20 +450,140 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         }
     }
 
-    private Rectangle? ThumbRect(Lane lane)
+    // ---------- the scroll bar of a lane ----------
+    //
+    // A lane's scroll bar is drawn, not a window per lane. It is the pattern of the Windows 11 list views
+    // -- a hairline at rest that thickens, with its track, when the pointer is over it -- and the cost of
+    // a native HScrollBar per visible lane is too high for what it gives: a classic comctl32 bar that
+    // matches nothing else on the canvas (the same reason FluentProgressBar is drawn), a child window
+    // that has to be moved on every vertical scroll step and lags behind the painting, and a second
+    // UI Automation element for what the lane's own Scroll pattern already says. The strip it lives in is
+    // the whole hit area, so the thumb is easy to take hold of although only a few pixels are drawn.
+
+    private const int ThumbRest = 3;
+    private const int ThumbActive = 6;
+
+    private string? _hoverKey;
+
+    private bool ThumbIsActive(Lane lane) => _thumbDragLane == lane || _hoverKey == lane.Key;
+
+    /// <summary>The lane's thumb in logical coordinates, as thick as it is drawn right now.</summary>
+    private Eto.Drawing.Rectangle? ThumbRect(Lane lane) =>
+        _layout.Thumb(lane, Math.Max(2, Px(ThumbIsActive(lane) ? ThumbActive : ThumbRest)), Px(32));
+
+    private void SetHover(Lane? lane)
+    {
+        var key = lane?.Key;
+        if (key == _hoverKey)
+        {
+            return;
+        }
+        var old = _hoverKey == null ? null : _layout.Lanes.FirstOrDefault(x => x.Key == _hoverKey);
+        _hoverKey = key;
+        foreach (var changed in new[] { old, lane })
+        {
+            if (changed != null)
+            {
+                _canvas.Invalidate(Dev(_layout.StripRect(changed)));
+            }
+        }
+    }
+
+    /// <summary>The lane whose scroll strip the point is in, if that lane scrolls at all.</summary>
+    private Lane? ScrollStripAt(Point logical)
+    {
+        var lane = _layout.LaneAt(logical.Y, false);
+        return lane != null && _layout.StripRect(lane).Contains(logical.X, logical.Y) &&
+               _layout.MaxScrollX(lane) > 0
+            ? lane
+            : null;
+    }
+
+    private void DrawScrollBar(Graphics g, Lane lane)
+    {
+        if (ThumbRect(lane) is not { } logical)
+        {
+            return;
+        }
+        var scheme = _behavior.ColorScheme;
+        var thumb = Dev(logical);
+        var old = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        bool dragging = _thumbDragLane == lane;
+        if (ThumbIsActive(lane))
+        {
+            var strip = Dev(_layout.StripRect(lane));
+            var track = new Rectangle(strip.Left + _cellPad, thumb.Top, Math.Max(1, strip.Width - 2 * _cellPad),
+                thumb.Height);
+            using var trackPath = FluentShapes.RoundedRect(track, track.Height / 2f);
+            using var trackBrush = new SolidBrush(scheme.SubtleHoverColor.ToSD());
+            g.FillPath(trackBrush, trackPath);
+        }
+        using var path = FluentShapes.RoundedRect(thumb, thumb.Height / 2f);
+        using var brush = new SolidBrush((dragging ? scheme.ForegroundColor
+            : ThumbIsActive(lane) ? scheme.SecondaryTextColor
+            : scheme.TertiaryTextColor).ToSD());
+        g.FillPath(brush, path);
+        g.SmoothingMode = old;
+    }
+
+    /// <summary>
+    /// Says that a lane goes on past the edge of the view: the pages fade into the canvas on the side
+    /// there is more. Without it a page cut in half by the edge looks like the end of the row, and the
+    /// scroll bar a few pixels below is the only hint there is more.
+    /// </summary>
+    private void DrawEdgeFades(Graphics g, Lane lane)
     {
         int max = _layout.MaxScrollX(lane);
         if (max <= 0)
         {
-            return null;
+            return;
         }
-        var strip = _layout.StripRect(lane).ToSD();
-        int total = max + _layout.ViewWidth;
-        int width = Math.Max(Px(24), (int) ((long) strip.Width * _layout.ViewWidth / total));
-        int x = (int) ((long) (strip.Width - width) * lane.ScrollX / max);
-        int thickness = Math.Max(2, Px(3));
-        return new Rectangle(x, strip.Top + (strip.Height - thickness) / 2, width, thickness);
+        var row = _layout.RowRect(lane);
+        int width = Math.Min(Px(LeonardoTokens.Space.L), row.Width / 4);
+        var canvas = (_behavior.UseCanvasBackground ? _behavior.ColorScheme.CanvasColor
+            : _behavior.ColorScheme.BackgroundColor).ToSD();
+        if (lane.ScrollX > 0)
+        {
+            DrawFade(g, Dev(new Eto.Drawing.Rectangle(row.Left, row.Top, width, row.Height)), canvas, IsRtl);
+        }
+        if (lane.ScrollX < max)
+        {
+            DrawFade(g, Dev(new Eto.Drawing.Rectangle(row.Right - width, row.Top, width, row.Height)), canvas, !IsRtl);
+        }
     }
+
+    private static void DrawFade(Graphics g, Rectangle rect, Color canvas, bool opaqueOnTheRight)
+    {
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            return;
+        }
+        // leonardo-check: ignore LEO001 the canvas colour from ColorScheme at two opacities, not a colour of its own
+        var solid = Color.FromArgb(235, canvas);
+        // leonardo-check: ignore LEO001 the same canvas colour, fully transparent
+        var clear = Color.FromArgb(0, canvas);
+        using var brush = new LinearGradientBrush(rect, opaqueOnTheRight ? clear : solid,
+            opaqueOnTheRight ? solid : clear, LinearGradientMode.Horizontal);
+        g.FillRectangle(brush, rect);
+    }
+
+    // ---------- right to left ----------
+    //
+    // The layout works in logical coordinates, from the start of a lane to its end, and knows nothing of
+    // the direction of the language. Everything that crosses between it and the screen goes through here:
+    // what is drawn and what is reported to assistive technology is mirrored, and what the pointer says is
+    // mirrored back before it is asked about. The form is right to left when the culture is, as for the grid.
+
+    private bool IsRtl => _canvas.RightToLeft == RightToLeft.Yes;
+
+    private int MirrorX(int x) => IsRtl ? _canvas.ClientSize.Width - 1 - x : x;
+
+    private Point Logical(Point device) => new(MirrorX(device.X), device.Y);
+
+    private Rectangle Dev(Eto.Drawing.Rectangle logical) => IsRtl
+        ? new Rectangle(_canvas.ClientSize.Width - logical.Right, logical.Top, logical.Width, logical.Height)
+        : logical.ToSD();
 
     // ---------- drawing ----------
 
@@ -466,84 +607,47 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
             return;
         }
         using var titleFont = new Font(_canvas.Font, FontStyle.Bold);
-        using var borderPen = new Pen(scheme.PageBorderColor.ToSD(), 1);
-        using var textBrush = new SolidBrush(scheme.ForegroundColor.ToSD());
         foreach (var lane in _layout.VisibleLanes())
         {
-            if (lane.Section != null && e.ClipRectangle.IntersectsWith(_layout.HeaderRect(lane).ToSD()))
+            if (lane.Section != null && e.ClipRectangle.IntersectsWith(Dev(_layout.HeaderRect(lane))))
             {
                 DrawHeader(g, lane, titleFont);
             }
-            var row = _layout.RowRect(lane).ToSD();
-            if (!e.ClipRectangle.IntersectsWith(row))
+            var row = Dev(_layout.RowRect(lane));
+            if (e.ClipRectangle.IntersectsWith(row))
             {
-                continue;
+                var state = g.Save();
+                g.SetClip(row, CombineMode.Intersect);
+                var (first, end) = _layout.VisibleCells(lane);
+                for (int k = first; k < end; k++)
+                {
+                    int index = lane.Start + k;
+                    DrawItem(g, lane, index, Dev(_layout.CellRect(index)));
+                    _lastPaintedItems++;
+                }
+                DrawEdgeFades(g, lane);
+                g.Restore(state);
             }
-            var state = g.Save();
-            g.SetClip(row, CombineMode.Intersect);
-            var (first, end) = _layout.VisibleCells(lane);
-            for (int k = first; k < end; k++)
+            if (e.ClipRectangle.IntersectsWith(Dev(_layout.StripRect(lane))))
             {
-                int index = lane.Start + k;
-                DrawItem(g, lane, index, _layout.CellRect(index).ToSD(), borderPen, textBrush);
-                _lastPaintedItems++;
-            }
-            g.Restore(state);
-            if (ThumbRect(lane) is { } thumb)
-            {
-                using var path = FluentShapes.RoundedRect(thumb, thumb.Height / 2f);
-                using var brush = new SolidBrush(scheme.TertiaryTextColor.ToSD());
-                var old = g.SmoothingMode;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.FillPath(brush, path);
-                g.SmoothingMode = old;
+                DrawScrollBar(g, lane);
             }
         }
         DrawDropIndicator(g);
         DrawBand(g);
     }
 
-    private void DrawItem(Graphics g, Lane lane, int index, Rectangle cell, Pen borderPen, Brush textBrush)
+    private void DrawItem(Graphics g, Lane lane, int index, Rectangle cell)
     {
-        var size = _pageSizes[index];
-        bool selected = _selection.Contains(_items[index]);
-        int sp = Px(PageNumberSelectionPadding);
-        int x = cell.Left + (cell.Width - size.Width) / 2;
-        int y = cell.Top + (cell.Height - size.Height - _labelHeight) / 2;
-        var pageRect = new Rectangle(x, y, size.Width, size.Height);
         string? label = _layoutPageNumbers ? LabelFor(index) : null;
-        Size textSize = Size.Empty;
-        if (label != null && !_labelSizes.TryGetValue(label, out textSize))
-        {
-            textSize = _labelSizes[label] = TextRenderer.MeasureText(label, _canvas.Font);
-        }
-        var backplate = pageRect;
-        if (label != null)
-        {
-            int width = Math.Max(size.Width, Math.Min(textSize.Width, cell.Width - 2 * sp));
-            backplate = new Rectangle(cell.Left + (cell.Width - width) / 2, y, width, size.Height + _labelHeight);
-        }
-        backplate.Inflate(sp, sp);
-        if (selected)
-        {
-            DrawSelectionBackplate(g, backplate);
-        }
-        if (lane.Section is { Collapsed: true })
-        {
-            DrawStack(g, pageRect, borderPen);
-        }
-        DrawPageShadow(g, pageRect);
-        var drawn = DrawnImage(index, size);
-        // The overload without a size scales by the bitmap's resolution against the surface's.
-        drawn.SetResolution(g.DpiX, g.DpiY);
-        g.DrawImageUnscaled(drawn, x, y);
-        g.DrawRectangle(borderPen, x, y, size.Width - 1, size.Height - 1);
-        if (label != null)
-        {
-            var labelRect = new RectangleF(cell.Left + sp, y + size.Height + Px(PageNumberTextPadding),
-                cell.Width - 2 * sp, textSize.Height);
-            g.DrawString(label, _canvas.Font, textBrush, labelRect, PageNumberLabelFormat);
-        }
+        var (_, backplate) = _painter.DrawPage(g, cell, _pageSizes[index], label, _canvas.Font,
+            _selection.Contains(_items[index]), lane.Section is { Collapsed: true }, (surface, rect) =>
+            {
+                var drawn = DrawnImage(index, rect.Size);
+                // The overload without a size scales by the bitmap's resolution against the surface's.
+                drawn.SetResolution(surface.DpiX, surface.DpiY);
+                surface.DrawImageUnscaled(drawn, rect.X, rect.Y);
+            });
         if (index == _focusIndex && _focusCues && _canvas.Focused)
         {
             // Drawn by the system so it follows the contrast theme; the grid gets this from comctl32.
@@ -554,129 +658,14 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         }
     }
 
-    private void DrawSelectionBackplate(Graphics g, Rectangle rect)
-    {
-        var scheme = _behavior.ColorScheme;
-        var oldSmoothing = g.SmoothingMode;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        float radius = FluentShapes.CONTROL_CORNER_RADIUS * _dpiScale;
-        using (var path = FluentShapes.RoundedRect(rect, radius))
-        using (var brush = new SolidBrush(scheme.HighlightBackgroundColor.ToSD()))
-        {
-            g.FillPath(brush, path);
-        }
-        using (var path = FluentShapes.RoundedRect(rect, radius))
-        using (var pen = new Pen(scheme.HighlightBorderColor.ToSD(), Math.Max(1f, _dpiScale)))
-        {
-            g.DrawPath(pen, path);
-        }
-        g.SmoothingMode = oldSmoothing;
-    }
-
-    private void DrawPageShadow(Graphics g, Rectangle page)
-    {
-        var color = _behavior.ColorScheme.PageShadowColor.ToSD();
-        int depth = Math.Max(1, Px(PageShadowDepth));
-        for (int i = 1; i <= depth; i++)
-        {
-            using var pen = new Pen(Color.FromArgb(Math.Max(1, color.A / i), color));
-            g.DrawRectangle(pen, page.X - i, page.Y - i + 1, page.Width + 2 * i - 1, page.Height + 2 * i - 1);
-        }
-    }
-
-    private void DrawStack(Graphics g, Rectangle page, Pen pen)
-    {
-        int step = Math.Max(2, Px(3));
-        using var fill = new SolidBrush(_behavior.ColorScheme.BackgroundColor.ToSD());
-        for (int i = 2; i >= 1; i--)
-        {
-            var sheet = new Rectangle(page.X + i * step, page.Y + i * step, page.Width - 1, page.Height - 1);
-            g.FillRectangle(fill, sheet);
-            g.DrawRectangle(pen, sheet);
-        }
-    }
-
-    private Rectangle CollapseMarkFor(Rectangle band)
-    {
-        int pad = Px(LeonardoTokens.Space.S);
-        int size = Px(LeonardoTokens.Size.Icon);
-        return new Rectangle(band.Left + pad, band.Top + (band.Height - size) / 2, size, size);
-    }
-
-    /// <summary>The heading of a lane: what <c>WinFormsListView.DrawSectionHeaders</c> draws, copied.</summary>
     private void DrawHeader(Graphics g, Lane lane, Font titleFont)
     {
-        var scheme = _behavior.ColorScheme;
         var section = lane.Section!;
-        var rect = _layout.HeaderRect(lane).ToSD();
-        var oldSmoothing = g.SmoothingMode;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        int pad = Px(LeonardoTokens.Space.S);
-        int iconSize = Px(LeonardoTokens.Size.Icon);
-        var mark = CollapseMarkFor(rect);
-        if (section.CanCollapse)
-        {
-            float cx = mark.Left + mark.Width / 2f, cy = mark.Top + mark.Height / 2f;
-            float arm = mark.Width / 4f, depth = mark.Width / 8f;
-            using var pen = new Pen(scheme.SecondaryTextColor.ToSD(), Math.Max(1f, 1.5f * _dpiScale))
-                { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-            var points = section.Collapsed
-                ? new[] { new PointF(cx - depth, cy - arm), new PointF(cx + depth, cy), new PointF(cx - depth, cy + arm) }
-                : new[] { new PointF(cx - arm, cy - depth), new PointF(cx, cy + depth), new PointF(cx + arm, cy - depth) };
-            g.DrawLines(pen, points);
-        }
-        var icon = new Rectangle(mark.Right + pad / 2, rect.Top + (rect.Height - iconSize) / 2, iconSize, iconSize);
-        var (arrive, confirmation) = section.DocumentId is { } id && _sectionMotion != null
-            ? _sectionMotion(id)
-            : (0f, 0f);
-        if (arrive > 0)
-        {
-            int barWidth = Math.Max(2, Px(3));
-            var bar = new Rectangle(Math.Max(0, mark.Left - pad / 2 - barWidth), icon.Top, barWidth, iconSize);
-            using var path = FluentShapes.RoundedRect(bar, barWidth / 2f);
-            using var brush = new SolidBrush(Color.FromArgb((int) (arrive * 255), scheme.AccentColor.ToSD()));
-            g.FillPath(brush, path);
-        }
-        if (confirmation > 0 && section.IconName != null)
-        {
-            var color = ColorScheme.Mix(section.Color,
-                scheme.GetSeverityColor(Notifications.NotificationSeverity.Success), confirmation);
-            using var tinted = EtoPlatform.Current.IconProvider.GetIcon(section.IconName, _dpiScale)?.Tint(color);
-            if (tinted != null)
-            {
-                using var image = tinted.ToSD();
-                g.DrawImage(image, icon);
-            }
-        }
-        else if (GetSectionIcon(section) is { } image)
-        {
-            g.DrawImage(image, icon);
-        }
-        var titleSize = TextRenderer.MeasureText(section.Title, titleFont);
-        int x = icon.Right + pad;
-        int y = rect.Top + (rect.Height - titleSize.Height) / 2;
-        TextRenderer.DrawText(g, section.Title, titleFont, new Point(x, y), scheme.ForegroundColor.ToSD());
-        TextRenderer.DrawText(g, section.Meta, _canvas.Font, new Point(x + titleSize.Width + pad, y),
-            scheme.TertiaryTextColor.ToSD());
-        g.SmoothingMode = oldSmoothing;
+        var motion = section.DocumentId is { } id && _sectionMotion != null ? _sectionMotion(id) : (0f, 0f);
+        _painter.DrawHeading(g, Dev(_layout.HeaderRect(lane)), section, titleFont, _canvas.Font, motion, IsRtl);
     }
 
-    private readonly Dictionary<(string name, Eto.Drawing.Color color), Image?> _sectionIcons = new();
-
-    private Image? GetSectionIcon(ListViewSection section)
-    {
-        if (section.IconName == null)
-        {
-            return null;
-        }
-        var key = (section.IconName, section.Color);
-        if (!_sectionIcons.TryGetValue(key, out var image))
-        {
-            image = EtoPlatform.Current.IconProvider.GetIcon(section.IconName, _dpiScale)?.Tint(section.Color).ToSD();
-            _sectionIcons[key] = image;
-        }
-        return image;
-    }
+    private Rectangle CollapseMarkFor(Rectangle band) => _painter.CollapseMarkFor(band);
 
     private void DrawDropIndicator(Graphics g)
     {
@@ -684,19 +673,8 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         {
             return;
         }
-        var cell = _layout.CellRect(_dropIndex).ToSD();
-        int width = Math.Max(2, Px(3));
-        int inset = Px(8);
-        var bar = new Rectangle(_dropAfterItem ? cell.Right - width : cell.Left, cell.Top + inset, width,
-            Math.Max(1, cell.Height - 2 * inset));
-        var old = g.SmoothingMode;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = FluentShapes.RoundedRect(bar, width / 2f))
-        using (var brush = new SolidBrush(_behavior.ColorScheme.AccentColor.ToSD()))
-        {
-            g.FillPath(brush, path);
-        }
-        g.SmoothingMode = old;
+        // "After" is the far side of the page in reading order, which is the left of it when the language reads right to left.
+        _painter.DrawDropBar(g, Dev(_layout.CellRect(_dropIndex)), _dropAfterItem != IsRtl);
     }
 
     private Rectangle? BandRect()
@@ -719,53 +697,19 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         // An outline only: a translucent fill would be a colour of this view's own making, and what
         // the band has caught already shows as selected.
         using var pen = new Pen(_behavior.ColorScheme.HighlightBorderColor.ToSD());
+        if (IsRtl)
+        {
+            band = new Rectangle(_canvas.ClientSize.Width - band.Right, band.Y, band.Width, band.Height);
+        }
         g.DrawRectangle(pen, band.X, band.Y, band.Width - 1, band.Height - 1);
     }
 
-    private Eto.Drawing.Bitmap? _emptyStateGlyph;
-
     private void DrawEmptyState(Graphics g)
     {
-        var info = _behavior.EmptyState;
-        var client = _canvas.ClientRectangle;
-        if (info == null || client.Width < Px(120) || client.Height < Px(120))
+        if (_behavior.EmptyState is { } info)
         {
-            return;
+            _painter.DrawEmptyState(g, _canvas.ClientRectangle, info.IconName, info.Title, info.Hint, _canvas.Font);
         }
-        var scheme = _behavior.ColorScheme;
-        var old = g.SmoothingMode;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        int disc = Px(104), icon = Px(48), gap = Px(20);
-        using var titleFont = new Font(_canvas.Font.FontFamily, _canvas.Font.Size * 4 / 3, FontStyle.Bold);
-        var titleSize = g.MeasureString(info.Title, titleFont);
-        var hintSize = g.MeasureString(info.Hint, _canvas.Font);
-        int blockHeight = disc + gap + (int) Math.Ceiling(titleSize.Height) + Px(6) + (int) Math.Ceiling(hintSize.Height);
-        int cx = client.Left + client.Width / 2;
-        int top = client.Top + (client.Height - blockHeight) / 2;
-        using (var discBrush = new SolidBrush(scheme.AccentSubtleBackgroundColor.ToSD()))
-        {
-            g.FillEllipse(discBrush, cx - disc / 2, top, disc, disc);
-        }
-        if (_emptyStateGlyph == null)
-        {
-            _emptyStateGlyph = EtoPlatform.Current.IconProvider.GetIcon(info.IconName, _dpiScale);
-            _emptyStateGlyph?.Tint(scheme.AccentColor);
-        }
-        if (_emptyStateGlyph?.ToSD() is { } glyph)
-        {
-            g.DrawImage(glyph, cx - icon / 2, top + (disc - icon) / 2, icon, icon);
-        }
-        int y = top + disc + gap;
-        using (var titleBrush = new SolidBrush(scheme.ForegroundColor.ToSD()))
-        {
-            g.DrawString(info.Title, titleFont, titleBrush, cx - titleSize.Width / 2, y);
-        }
-        y += (int) Math.Ceiling(titleSize.Height) + Px(6);
-        using (var hintBrush = new SolidBrush(scheme.SecondaryTextColor.ToSD()))
-        {
-            g.DrawString(info.Hint, _canvas.Font, hintBrush, cx - hintSize.Width / 2, y);
-        }
-        g.SmoothingMode = old;
     }
 
     // ---------- selection ----------
@@ -811,27 +755,28 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
     {
         _canvas.Focus();
         _focusCues = false;
-        var p = e.Location;
-        var lane = _layout.LaneAt(p.Y, false);
-        if (lane != null && e.Button == MouseButtons.Left && _layout.StripRect(lane).ToSD().Contains(p) &&
-            ThumbRect(lane) is { } thumb)
+        var device = e.Location;
+        var p = Logical(device);
+        if (e.Button == MouseButtons.Left && ScrollStripAt(p) is { } strip && ThumbRect(strip) is { } thumb)
         {
             if (p.X >= thumb.Left && p.X <= thumb.Right)
             {
-                _thumbDragLane = lane;
+                _thumbDragLane = strip;
                 _thumbDragStartX = p.X;
-                _thumbDragStartScroll = lane.ScrollX;
+                _thumbDragStartScroll = strip.ScrollX;
+                _canvas.Invalidate(Dev(_layout.StripRect(strip)));
             }
             else
             {
-                ScrollXTo(lane, lane.ScrollX + (p.X < thumb.Left ? -1 : 1) * _layout.ViewWidth * 3 / 4);
+                // A click in the track pages the lane, as a native scroll bar does.
+                ScrollXTo(strip, strip.ScrollX + (p.X < thumb.Left ? -1 : 1) * _layout.ViewWidth * 3 / 4);
             }
             return;
         }
         if (_layout.HeaderAt(p.X, p.Y) is { } heading)
         {
-            var mark = CollapseMarkFor(_layout.HeaderRect(heading).ToSD());
-            if (heading.Section!.CanCollapse && p.X <= mark.Right + Px(LeonardoTokens.Space.XS))
+            var mark = CollapseMarkFor(Dev(_layout.HeaderRect(heading)));
+            if (heading.Section!.CanCollapse && (IsRtl ? device.X >= mark.Left - Px(LeonardoTokens.Space.XS) : device.X <= mark.Right + Px(LeonardoTokens.Space.XS)))
             {
                 SectionToggled?.Invoke(this, heading.SectionIndex);
             }
@@ -906,19 +851,16 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
 
     private void MouseMove(MouseEventArgs e)
     {
+        var p = Logical(e.Location);
         if (_thumbDragLane is { } dragLane)
         {
-            int max = _layout.MaxScrollX(dragLane);
-            int track = _layout.ViewWidth - (ThumbRect(dragLane)?.Width ?? 0);
-            if (track > 0)
-            {
-                ScrollXTo(dragLane, _thumbDragStartScroll + (int) ((long) (e.X - _thumbDragStartX) * max / track));
-            }
+            ScrollXTo(dragLane, _layout.ScrollForThumbDrag(dragLane, _thumbDragStartScroll, p.X - _thumbDragStartX,
+                Px(32)));
             return;
         }
         if (_bandStart != null)
         {
-            _bandEnd = new Point(e.X, e.Y + _layout.ScrollY);
+            _bandEnd = new Point(p.X, p.Y + _layout.ScrollY);
             var band = BandRect()!.Value;
             var hit = new List<T>();
             foreach (var lane in _layout.VisibleLanes())
@@ -947,7 +889,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
             // The system's drag size is four pixels whatever the scale, which on a 200 % screen is a
             // twitch of the hand: a click that moves two device pixels would move the selected pages.
             int slack = Math.Max(SystemInformation.DragSize.Width / 2, Px(4));
-            if (Math.Abs(e.X - _mouseDown.X) > slack || Math.Abs(e.Y - _mouseDown.Y) > slack)
+            if (Math.Abs(p.X - _mouseDown.X) > slack || Math.Abs(p.Y - _mouseDown.Y) > slack)
             {
                 _mouseDownItem = -1;
                 _collapseSelectionOnMouseUp = false;
@@ -961,9 +903,10 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
             }
             return;
         }
+        SetHover(ScrollStripAt(p));
         if (_behavior.UseHandCursor)
         {
-            _canvas.Cursor = _layout.ItemAt(e.X, e.Y) == -1 ? Cursors.Default : Cursors.Hand;
+            _canvas.Cursor = _layout.ItemAt(p.X, p.Y) == -1 ? Cursors.Default : Cursors.Hand;
         }
     }
 
@@ -975,7 +918,12 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         }
         _collapseSelectionOnMouseUp = false;
         _mouseDownItem = -1;
-        _thumbDragLane = null;
+        if (_thumbDragLane is { } dragged)
+        {
+            _thumbDragLane = null;
+            _canvas.Invalidate(Dev(_layout.StripRect(dragged)));
+            SetHover(ScrollStripAt(Logical(e.Location)));
+        }
         if (_bandStart != null)
         {
             _bandStart = null;
@@ -986,12 +934,18 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
 
     private void MouseDoubleClick(MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Left && _layout.ItemAt(e.X, e.Y) != -1)
+        var p = Logical(e.Location);
+        if (e.Button == MouseButtons.Left && _layout.ItemAt(p.X, p.Y) != -1)
         {
             ItemClicked?.Invoke(this, EventArgs.Empty);
         }
     }
 
+    /// <summary>
+    /// The wheel: vertically the canvas, and sideways -- with Shift, or a horizontal wheel or the sideways
+    /// part of a touchpad pan -- the lane under the pointer. A precision touchpad reports many small
+    /// deltas rather than 120 to a notch, so nothing here assumes whole notches.
+    /// </summary>
     private void MouseWheel(MouseEventArgs e, bool horizontal)
     {
         if (e is HandledMouseEventArgs { Handled: true })
@@ -1003,8 +957,10 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         {
             if (_layout.LaneAt(e.Y, true) is { } lane)
             {
-                // A horizontal wheel reports right as positive; Shift+wheel reports down as negative.
-                ScrollXTo(lane, lane.ScrollX + (horizontal ? e.Delta : -e.Delta) * step / 120);
+                // A horizontal wheel reports right as positive, and right is towards the start of a lane
+                // in a right-to-left language; Shift+wheel reports down as negative, whichever way it reads.
+                int delta = horizontal ? (IsRtl ? -e.Delta : e.Delta) : -e.Delta;
+                ScrollXTo(lane, lane.ScrollX + delta * step / 120);
             }
         }
         else
@@ -1024,10 +980,10 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         switch (e.KeyCode)
         {
             case Keys.Left:
-                target = focus < 0 ? 0 : Math.Max(0, focus - 1);
-                break;
             case Keys.Right:
-                target = focus < 0 ? 0 : Math.Min(_items.Count - 1, focus + 1);
+                // Towards the start of the lane is to the right in a right-to-left language.
+                int step = (e.KeyCode == Keys.Right) != IsRtl ? 1 : -1;
+                target = focus < 0 ? 0 : Math.Clamp(focus + step, 0, _items.Count - 1);
                 break;
             case Keys.Up:
                 target = focus < 0 ? 0 : _layout.Neighbour(focus, -1);
@@ -1102,7 +1058,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
 
     private void DragOver(DragEventArgs e)
     {
-        _lastDragPoint = _canvas.PointToClient(new Point(e.X, e.Y));
+        _lastDragPoint = Logical(_canvas.PointToClient(new Point(e.X, e.Y)));
         if (_behavior.ScrollOnDrag)
         {
             _dragScrollTimer.Enabled = true;
@@ -1116,7 +1072,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
 
     private void DragDrop(DragEventArgs e)
     {
-        var p = _canvas.PointToClient(new Point(e.X, e.Y));
+        var p = Logical(_canvas.PointToClient(new Point(e.X, e.Y)));
         var (index, anchor, _) = _layout.DropPosition(p.X, p.Y);
         StopDrag();
         if (index == -1)
@@ -1237,13 +1193,17 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
     string ILanesAutomationHost.LaneName(int lane)
     {
         var section = _layout.Lanes[lane].Section;
+        if (_layout.IsWrapped)
+        {
+            return string.Format(UiStrings.LanesRowName, lane + 1, _layout.Lanes.Count);
+        }
         return section == null
             ? UiStrings.LanesUnassignedPages
             : string.IsNullOrEmpty(section.Meta) ? section.Title : $"{section.Title}, {section.Meta}";
     }
 
     Rectangle ILanesAutomationHost.LaneScreenBounds(int lane) =>
-        _canvas.RectangleToScreen(_layout.LaneRect(_layout.Lanes[lane]).ToSD());
+        _canvas.RectangleToScreen(Dev(_layout.LaneRect(_layout.Lanes[lane])));
 
     bool ILanesAutomationHost.LaneHasHeading(int lane) => _layout.Lanes[lane].Section != null;
 
@@ -1326,7 +1286,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
     }
 
     Rectangle ILanesAutomationHost.ItemScreenBounds(int item) =>
-        _canvas.RectangleToScreen(_layout.CellRect(item).ToSD());
+        _canvas.RectangleToScreen(Dev(_layout.CellRect(item)));
 
     bool ILanesAutomationHost.ItemOnScreen(int item) => _layout.IsOnScreen(item);
 
@@ -1377,99 +1337,13 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
 
     (int Lane, int Item) ILanesAutomationHost.HitTest(Point screen)
     {
-        var p = _canvas.PointToClient(screen);
+        var p = Logical(_canvas.PointToClient(screen));
         int item = _layout.ItemAt(p.X, p.Y);
         if (item >= 0)
         {
             return (_layout.LaneOf(item).Index, item);
         }
         return (_layout.LaneAt(p.Y, false)?.Index ?? -1, -1);
-    }
-
-    // ---------- measuring (prototype only) ----------
-
-    /// <summary>
-    /// With SCANME_LANES_BENCH set to a file path, creating that path with ".go" appended makes the view
-    /// scroll itself top to bottom and its widest lane end to end, timing every repaint, and write what
-    /// it measured to the path. For the prototype's assessment; not something to ship.
-    /// </summary>
-    private void StartBenchHook()
-    {
-        var path = Environment.GetEnvironmentVariable("SCANME_LANES_BENCH");
-        if (string.IsNullOrEmpty(path))
-        {
-            return;
-        }
-        var timer = new System.Windows.Forms.Timer { Interval = 500 };
-        timer.Tick += (_, _) =>
-        {
-            if (!File.Exists(path + ".go"))
-            {
-                return;
-            }
-            File.Delete(path + ".go");
-            try
-            {
-                File.WriteAllText(path, RunBench());
-            }
-            catch (Exception ex)
-            {
-                File.WriteAllText(path, ex.ToString());
-            }
-        };
-        timer.Start();
-        _canvas.Disposed += (_, _) => timer.Dispose();
-    }
-
-    private string RunBench()
-    {
-        static string Describe(List<double> ms)
-        {
-            if (ms.Count == 0)
-            {
-                return "n/a";
-            }
-            var sorted = ms.OrderBy(x => x).ToList();
-            return FormattableString.Invariant(
-                $"frames={ms.Count} mean={ms.Average():F2}ms median={sorted[sorted.Count / 2]:F2}ms p95={sorted[(int) (sorted.Count * 0.95)]:F2}ms max={sorted[^1]:F2}ms");
-        }
-        var sw = new Stopwatch();
-        var vertical = new List<double>();
-        var painted = new List<int>();
-        const int frames = 240;
-        for (int i = 0; i < frames; i++)
-        {
-            _layout.SetScrollY((int) ((long) _layout.MaxScrollY * i / (frames - 1)));
-            _canvas.Invalidate();
-            sw.Restart();
-            _canvas.Update();
-            vertical.Add(sw.Elapsed.TotalMilliseconds);
-            painted.Add(_lastPaintedItems);
-        }
-        _layout.SetScrollY(0);
-        var horizontal = new List<double>();
-        var widest = _layout.Lanes.OrderByDescending(_layout.MaxScrollX).FirstOrDefault();
-        if (widest != null && _layout.MaxScrollX(widest) > 0)
-        {
-            _layout.EnsureVisible(widest.Start);
-            int maxX = _layout.MaxScrollX(widest);
-            for (int i = 0; i < frames; i++)
-            {
-                _layout.SetScrollX(widest, (int) ((long) maxX * i / (frames - 1)));
-                _canvas.Invalidate();
-                sw.Restart();
-                _canvas.Update();
-                horizontal.Add(sw.Elapsed.TotalMilliseconds);
-            }
-            _layout.SetScrollX(widest, 0);
-        }
-        _layout.SetScrollY(0);
-        SyncScrollBar();
-        _canvas.Invalidate();
-        return $"items={_items.Count} lanes={_layout.Lanes.Count} client={_canvas.ClientSize.Width}x{_canvas.ClientSize.Height} " +
-               $"scale={_dpiScale} imageSize={_imageSize.Width}\r\n" +
-               $"vertical: {Describe(vertical)} itemsPainted(avg)={painted.Average():F1} max={painted.Max()}\r\n" +
-               $"horizontal: {Describe(horizontal)}\r\n";
     }
 
     // ---------- the control ----------
@@ -1535,6 +1409,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            _owner.SetHover(null);
             Cursor = Cursors.Default;
         }
 
@@ -1645,6 +1520,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
             {
                 _owner._dragScrollTimer.Dispose();
                 _owner.ClearImages();
+                _owner._painter.Dispose();
             }
             base.Dispose(disposing);
         }

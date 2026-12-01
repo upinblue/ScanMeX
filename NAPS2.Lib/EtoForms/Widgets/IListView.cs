@@ -62,6 +62,13 @@ public interface IListView<T> : Util.ISelectable<T> where T : notnull
     {
     }
 
+    /// <summary>
+    /// The first and the last item that are at least partly on screen, or (-1, -1) when none is or the
+    /// platform cannot say. What the page canvas reads before it swaps one view for the other, so the
+    /// same pages are in front of the operator afterwards.
+    /// </summary>
+    (int First, int Last) GetVisibleRange() => (-1, -1);
+
     /// <summary>Repaints the section headings, for a frame of their motion.</summary>
     void InvalidateSections()
     {

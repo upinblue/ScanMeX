@@ -44,6 +44,13 @@ public abstract class DesktopForm : EtoFormBase
     private readonly DocumentSectionBuilder _sectionBuilder;
     private readonly DocumentEditor _documentEditor;
     protected IListView<UiImage> _listView;
+    private readonly ImageListViewBehavior _imageListViewBehavior;
+    /// <summary>
+    /// What the layout holds in place of the canvas. Which of the two views is inside is decided at
+    /// runtime, so it can be swapped without the window being rebuilt.
+    /// </summary>
+    private readonly CanvasHost _canvasHost = new();
+    private bool _canvasIsLanes;
     private ImageListSyncer? _imageListSyncer;
 
     public DesktopForm(
@@ -107,38 +114,27 @@ public abstract class DesktopForm : EtoFormBase
         UpdateProfilesToolbar();
         InitLanguageDropdown();
 
-        _listView = EtoPlatform.Current.CreateListView(imageListViewBehavior);
-        _listView.Selection = ImageList.Selection;
-        _listView.ItemClicked += ListViewItemClicked;
-        _listView.Drop += ListViewDrop;
-        _listView.SectionClicked += ListViewSectionClicked;
-        _listView.SectionToggled += ListViewSectionToggled;
+        _imageListViewBehavior = imageListViewBehavior;
+        _listView = CreateCanvas();
+        _canvasHost.Content = _listView.Control;
         // The collapse state belongs to the app, not to this window, so the subscription is taken back
         // off in OnClosed like the queue's.
         Collapse.Changed += Collapse_Changed;
         // The headings over the pages play the same motion as the document list: one clock, so a new
-        // document's marker fades on both at the same moment.
+        // document's marker fades on both at the same moment. Whichever view is showing is repainted.
         var motion = _documentPanel.Motion;
-        _listView.SetSectionMotion(id => (motion.ArriveBar(id), motion.Confirmation(id)));
         motion.Frame += (_, _) => _listView.InvalidateSections();
-        _listView.SelectionChanged += ListViewSelectionChanged;
         _documentPanel.DocumentPicked += (_, document) => ScrollToDocument(document.Id);
-        _listView.ImageSize = new Size(_thumbnailController.VisibleSize, _thumbnailController.VisibleSize);
-        _listView.ContextMenu = _contextMenu;
 
         // TODO: Fix Eto so that we don't need to set an item here (otherwise the first time we right click nothing happens)
         _contextMenu.Items.Add(Commands.SelectAll);
         _contextMenu.Opening += OpeningContextMenu;
-        EtoPlatform.Current.AttachMouseWheelEvent(_listView.Control, ListViewMouseWheel);
-        EtoPlatform.Current.AttachMouseMoveEvent(_listView.Control, ListViewMouseMove);
         EtoPlatform.Current.HandleKeyDown(this, _keyboardShortcuts.Perform);
-        EtoPlatform.Current.HandleKeyDown(_listView.Control, _keyboardShortcuts.Perform);
 
         //
         // Shown += FDesktop_Shown;
         // Closing += FDesktop_Closing;
         // Closed += FDesktop_Closed;
-        _thumbnailController.ListView = _listView;
         _thumbnailController.ThumbnailSizeChanged += ThumbnailController_ThumbnailSizeChanged;
         EtoPlatform.Current.AttachDpiDependency(this, scale => _thumbnailController.Oversample = scale);
         ImageList.SelectionChanged += ImageList_SelectionChanged;
@@ -146,6 +142,78 @@ public abstract class DesktopForm : EtoFormBase
         ImageList.ImagesThumbnailInvalidated += ImageList_ImagesThumbnailInvalidated;
         _profileManager.ProfilesUpdated += ProfileManager_ProfilesUpdated;
         _notificationArea = new NotificationArea(_notificationManager, LayoutController);
+    }
+
+    /// <summary>
+    /// Builds whichever of the two canvas views the setting asks for and connects it to everything that
+    /// reacts to it. Everything that belongs to the view rather than to the window is here, so a view
+    /// can be thrown away and replaced; what belongs to the window is wired once, in the constructor.
+    /// </summary>
+    private IListView<UiImage> CreateCanvas()
+    {
+        _canvasIsLanes = _imageListViewBehavior.Lanes;
+        var view = EtoPlatform.Current.CreateListView(_imageListViewBehavior);
+        view.Selection = ImageList.Selection;
+        view.ItemClicked += ListViewItemClicked;
+        view.Drop += ListViewDrop;
+        view.SectionClicked += ListViewSectionClicked;
+        view.SectionToggled += ListViewSectionToggled;
+        view.SelectionChanged += ListViewSelectionChanged;
+        var motion = _documentPanel.Motion;
+        view.SetSectionMotion(id => (motion.ArriveBar(id), motion.Confirmation(id)));
+        view.ImageSize = new Size(_thumbnailController.VisibleSize, _thumbnailController.VisibleSize);
+        view.ContextMenu = _contextMenu;
+        EtoPlatform.Current.AttachMouseWheelEvent(view.Control, ListViewMouseWheel);
+        EtoPlatform.Current.AttachMouseMoveEvent(view.Control, ListViewMouseMove);
+        EtoPlatform.Current.HandleKeyDown(view.Control, _keyboardShortcuts.Perform);
+        _thumbnailController.ListView = view;
+        return view;
+    }
+
+    /// <summary>
+    /// Replaces the canvas by the other view without touching the rest of the window: the same pages
+    /// are selected afterwards and the same pages are in front of the operator, where rebuilding the
+    /// window (what a language change does) flickered and came back scrolled to the top.
+    /// </summary>
+    /// <remarks>
+    /// The new view is given what the old one holds -- <see cref="CanvasPages"/>, which is not always the
+    /// image list -- and sections over those same pages, so the two cannot disagree about which page a
+    /// heading starts at.
+    /// </remarks>
+    public void SwitchCanvas()
+    {
+        var old = _listView;
+        var (first, last) = old.GetVisibleRange();
+        var pages = CanvasPages;
+        var view = CreateCanvas();
+        view.SetItems(pages);
+        view.SetSections(_sectionBuilder.Build(pages));
+        _listView = view;
+        _canvasHost.Content = view.Control;
+        CanvasChanged(view);
+        SetThumbnailSpacing(_thumbnailController.VisibleSize, EtoPlatform.Current.GetScaleFactor(this));
+        EtoPlatform.Current.AttachDpiDependency(view.Control,
+            scale => SetThumbnailSpacing(_thumbnailController.VisibleSize, scale));
+        old.ContextMenu = null;
+        old.Control.Dispose();
+        ScanConsole.App(first >= 0
+            ? $"The canvas switched view; page(s) {first + 1} to {last + 1} were on screen and are brought back."
+            : "The canvas switched view; there were no pages on screen to bring back.");
+        if (first >= 0)
+        {
+            // Once the host has laid the new view out: the range is only meaningful at its size. The last
+            // page first, then the first, so that the first page is the one at the edge.
+            Invoker.Current.InvokeDispatch(() =>
+            {
+                _listView.ScrollTo(Math.Min(last, pages.Count - 1));
+                _listView.ScrollTo(Math.Min(first, pages.Count - 1));
+            });
+        }
+    }
+
+    /// <summary>A new canvas view is in place, for the platform to do what only it can.</summary>
+    protected virtual void CanvasChanged(IListView<UiImage> view)
+    {
     }
 
     protected override void BuildLayout()
@@ -159,7 +227,7 @@ public abstract class DesktopForm : EtoFormBase
 
         var pages = L.Overlay(
             // For WinForms, we add 1px of top padding to give us room to draw a border above the listview
-            _listView.Control.Padding(top: EtoPlatform.Current.IsWinForms ? 1 : 0),
+            _canvasHost.Padding(top: EtoPlatform.Current.IsWinForms ? 1 : 0),
             L.Column(
                 C.Filler(),
                 L.Row(
@@ -782,34 +850,62 @@ public abstract class DesktopForm : EtoFormBase
     private Button? _lanesButton;
 
     /// <summary>
-    /// PROTOTYPE. Switches the canvas between the wrapping grid and one row per document.
+    /// The toggle beside the page-number button that shows each document as one row of pages instead of a
+    /// wrapping grid. The same setting as the check box in the settings dialog, so the two always agree.
     /// </summary>
     protected LayoutElement GetLanesButton()
     {
+        if (!EtoPlatform.Current.IsWinForms || Config.AppLocked.Has(c => c.ShowDocumentLanes))
+        {
+            // Only the Windows canvas has the rows view; and a button that cannot change what the
+            // administrator decided would be a dead control.
+            return C.None();
+        }
         _lanesButton = C.ImageButton(Commands.ToggleLanes);
-        EtoPlatform.Current.ConfigureZoomButton(_lanesButton, "arrow_switch_small");
+        EtoPlatform.Current.ConfigureZoomButton(_lanesButton, "document_lanes_small");
         _lanesButton.ToolTip = UiStrings.DocumentLanes;
-        bool on = Config.Get(c => c.ShowDocumentLanes);
-        _lanesButton.BackgroundColor = on ? _colorScheme.HighlightBackgroundColor : _colorScheme.BackgroundColor;
-        EtoPlatform.Current.SetAccessibleName(_lanesButton,
-            on ? UiStrings.DocumentLanesShown : UiStrings.DocumentLanesHidden);
+        UpdateLanesButton();
         return _lanesButton.AlignTrailing().Padding(left: LeonardoTokens.Space.XS);
     }
 
     /// <summary>
-    /// PROTOTYPE. The two views are two controls, and which one a window has is decided when it is built
-    /// -- so switching rebuilds the window, the way a language change does. Good enough to judge the
-    /// view by; a finished version swaps the control in place and keeps the scroll position.
+    /// Switches the canvas between the wrapping grid and one row per document, in place.
     /// </summary>
     public void ToggleLanes()
     {
         bool on = !Config.Get(c => c.ShowDocumentLanes);
         Config.User.Set(c => c.ShowDocumentLanes, on);
+        UpdateLanesButton();
         ScanConsole.App(on
-            ? "The canvas now shows each document as one row. The window is being rebuilt."
-            : "The canvas now wraps the pages of each document into a grid. The window is being rebuilt.");
-        // Dispatched: this runs inside the click of a button that the rebuild disposes.
-        Invoker.Current.InvokeDispatch(() => SetCulture(Config.Get(c => c.Culture) ?? "en"));
+            ? "The canvas now shows each document as one row."
+            : "The canvas now wraps the pages of each document into a grid.");
+        SwitchCanvas();
+    }
+
+    /// <summary>
+    /// The setting was changed somewhere else -- the settings dialog, whose check box is the same
+    /// setting as the button here.
+    /// </summary>
+    public void DocumentLanesChanged()
+    {
+        UpdateLanesButton();
+        if (_canvasIsLanes != Config.Get(c => c.ShowDocumentLanes))
+        {
+            SwitchCanvas();
+        }
+    }
+
+    private void UpdateLanesButton()
+    {
+        if (_lanesButton == null)
+        {
+            return;
+        }
+        bool on = Config.Get(c => c.ShowDocumentLanes);
+        _lanesButton.BackgroundColor = on ? _colorScheme.HighlightBackgroundColor : _colorScheme.BackgroundColor;
+        // A plain button has no checked state for a screen reader to read, so the name carries it.
+        EtoPlatform.Current.SetAccessibleName(_lanesButton,
+            on ? UiStrings.DocumentLanesShown : UiStrings.DocumentLanesHidden);
     }
 
     public void TogglePageNumbers()
@@ -1105,4 +1201,14 @@ public abstract class DesktopForm : EtoFormBase
     {
         _documentPanel.ToggleVisibility();
     }
+}
+/// <summary>
+/// The panel the canvas sits in. A class of its own rather than a plain <see cref="Panel"/> because the
+/// layout engine asks a plain panel for its content's preferred size, and a canvas has none of its own:
+/// the native list view's preferred size is its content's, so it claimed more height than the window had
+/// and pushed the bottom of every panel off the screen. Asked as a subclass, the host has no preferred
+/// size to speak of and is given whatever room the layout has.
+/// </summary>
+internal sealed class CanvasHost : Panel
+{
 }

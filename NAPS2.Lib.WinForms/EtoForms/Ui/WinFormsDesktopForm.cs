@@ -71,8 +71,7 @@ public class WinFormsDesktopForm : DesktopForm
         _form = this.ToNative();
         _form.FormClosing += OnFormClosing;
 
-        // TODO: Remove this if https://github.com/picoe/Eto/issues/2601 is fixed
-        NativeCanvas.KeyDown += (_, e) => OnKeyDown(new KeyEventArgs(e.KeyData.ToEto(), KeyEventType.KeyDown));
+        CanvasChanged(_listView);
 
         Load += (_, _) => colorScheme.ColorSchemeChanged += ColorSchemeChanged;
         UnLoad += (_, _) => colorScheme.ColorSchemeChanged -= ColorSchemeChanged;
@@ -121,11 +120,6 @@ public class WinFormsDesktopForm : DesktopForm
 
         LoadToolStripLocation();
 
-        NativeCanvas.TabIndex = 7;
-        if (NativeListView is { } listView)
-        {
-            listView.BorderStyle = WF.BorderStyle.None;
-        }
         NativeCanvas.Focus();
     }
 
@@ -157,6 +151,18 @@ public class WinFormsDesktopForm : DesktopForm
             GetPageNumbersButton(),
             GetLanesButton()
         );
+    }
+
+    protected override void CanvasChanged(IListView<UiImage> view)
+    {
+        var canvas = view is WinFormsListView<UiImage> grid ? (WF.Control) grid.NativeControl : ((WinFormsLanesView<UiImage>) view).NativeControl;
+        // TODO: Remove this if https://github.com/picoe/Eto/issues/2601 is fixed
+        canvas.KeyDown += (_, e) => OnKeyDown(new KeyEventArgs(e.KeyData.ToEto(), KeyEventType.KeyDown));
+        canvas.TabIndex = 7;
+        if (canvas is WF.ListView listView)
+        {
+            listView.BorderStyle = WF.BorderStyle.None;
+        }
     }
 
     private WF.ListView? NativeListView => (_listView as WinFormsListView<UiImage>)?.NativeControl;

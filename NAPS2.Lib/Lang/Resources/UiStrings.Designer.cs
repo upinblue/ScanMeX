@@ -4772,6 +4772,12 @@ namespace NAPS2.Lang.Resources {
             }
         }
 
+        internal static string LanesRowName {
+            get {
+                return ResourceManager.GetString("LanesRowName", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Writing the file....
         /// </summary>

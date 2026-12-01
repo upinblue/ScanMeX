@@ -68,13 +68,17 @@ public sealed class LaneLayout
     }
 
     private readonly Metrics _metrics;
+    private readonly IReadOnlyList<ListViewSection> _sections;
+    private readonly Func<int, int> _cellWidth;
     private readonly List<Lane> _lanes = [];
     private readonly List<ListViewSection> _truncated = [];
     private int[] _laneOfItem = [];
 
-    private LaneLayout(Metrics metrics)
+    private LaneLayout(Metrics metrics, IReadOnlyList<ListViewSection> sections, Func<int, int> cellWidth)
     {
         _metrics = metrics;
+        _sections = sections;
+        _cellWidth = cellWidth;
     }
 
     /// <summary>
@@ -82,71 +86,118 @@ public sealed class LaneLayout
     /// heading, in their place. The scroll positions and the viewport are taken over from
     /// <paramref name="previous"/>, lane by lane.
     /// </summary>
+    /// <remarks>
+    /// With no section at all -- pages that belong to no document, because they were imported or
+    /// because the profile does not separate -- there is nothing for a row to be: one lane of every
+    /// page would be an endless row with a scroll bar. The pages wrap into rows of whatever fits the
+    /// view instead (<see cref="IsWrapped"/>), the way the grid shows them, and the rows follow the
+    /// view's width. They are lanes like any other, so everything that addresses a lane -- hit
+    /// testing, the drop position, the arrow keys -- needs no case of its own.
+    /// </remarks>
     public static LaneLayout Build(IReadOnlyList<ListViewSection> sections, int itemCount, Func<int, int> cellWidth,
         Metrics metrics, LaneLayout? previous = null)
     {
-        var layout = new LaneLayout(metrics) { ItemCount = itemCount };
+        var layout = new LaneLayout(metrics, sections, cellWidth) { ItemCount = itemCount };
+        if (previous != null)
+        {
+            layout.ViewWidth = previous.ViewWidth;
+            layout.ViewHeight = previous.ViewHeight;
+            layout.ScrollY = previous.ScrollY;
+        }
+        layout.Rebuild();
+        if (previous != null)
+        {
+            layout.TakeScrollPositions(previous);
+            layout.SetViewport(previous.ViewWidth, previous.ViewHeight);
+        }
+        return layout;
+    }
+
+    /// <summary>Whether the pages are wrapped into rows because no section says what a row would be.</summary>
+    public bool IsWrapped { get; private set; }
+
+    private void TakeScrollPositions(LaneLayout previous)
+    {
+        var scroll = new Dictionary<string, int>();
+        foreach (var lane in previous._lanes)
+        {
+            scroll[lane.Key] = lane.ScrollX;
+        }
+        foreach (var lane in _lanes)
+        {
+            lane.ScrollX = scroll.GetValueOrDefault(lane.Key);
+        }
+    }
+
+    private void Rebuild()
+    {
+        _lanes.Clear();
+        _truncated.Clear();
         int next = 0;
         void Add(ListViewSection? section, int sectionIndex, int start, int count) =>
-            layout._lanes.Add(new Lane(layout._lanes.Count, section, sectionIndex, start, count));
+            _lanes.Add(new Lane(_lanes.Count, section, sectionIndex, start, count));
 
-        foreach (var (section, i) in sections.Select((s, i) => (s, i)).OrderBy(x => x.s.StartIndex))
+        foreach (var (section, i) in _sections.Select((s, i) => (s, i)).OrderBy(x => x.s.StartIndex))
         {
             if (section.Count <= 0 || section.StartIndex < next)
             {
                 continue;
             }
-            if (section.StartIndex >= itemCount)
+            if (section.StartIndex >= ItemCount)
             {
-                layout._truncated.Add(section);
+                _truncated.Add(section);
                 continue;
             }
             if (section.StartIndex > next)
             {
                 Add(null, -1, next, section.StartIndex - next);
             }
-            int count = Math.Min(section.Count, itemCount - section.StartIndex);
+            int count = Math.Min(section.Count, ItemCount - section.StartIndex);
             if (count < section.Count)
             {
-                layout._truncated.Add(section);
+                _truncated.Add(section);
             }
             Add(section, i, section.StartIndex, count);
             next = section.StartIndex + count;
         }
-        if (next < itemCount)
+        IsWrapped = _lanes.Count == 0 && ItemCount > 0;
+        if (IsWrapped)
         {
-            Add(null, -1, next, itemCount - next);
+            // Greedily, at least one page to a row; a page wider than the view gets a row to itself and
+            // scrolls like any lane.
+            int available = ViewWidth - 2 * _metrics.Margin;
+            int rowStart = 0, rowWidth = 0;
+            for (int i = 0; i < ItemCount; i++)
+            {
+                int width = Math.Max(1, _cellWidth(i));
+                if (i > rowStart && rowWidth + width > available)
+                {
+                    Add(null, -1, rowStart, i - rowStart);
+                    rowStart = i;
+                    rowWidth = 0;
+                }
+                rowWidth += width;
+            }
+            Add(null, -1, rowStart, ItemCount - rowStart);
+        }
+        else if (next < ItemCount)
+        {
+            Add(null, -1, next, ItemCount - next);
         }
 
-        layout._laneOfItem = new int[itemCount];
-        int y = metrics.LaneGap;
-        foreach (var lane in layout._lanes)
+        _laneOfItem = new int[ItemCount];
+        int y = _metrics.LaneGap;
+        foreach (var lane in _lanes)
         {
             lane.Top = y;
             for (int k = 0; k < lane.Count; k++)
             {
-                layout._laneOfItem[lane.Start + k] = lane.Index;
-                lane.X[k + 1] = lane.X[k] + Math.Max(1, cellWidth(lane.Start + k));
+                _laneOfItem[lane.Start + k] = lane.Index;
+                lane.X[k + 1] = lane.X[k] + Math.Max(1, _cellWidth(lane.Start + k));
             }
-            y += layout.LaneHeight(lane) + metrics.LaneGap;
+            y += LaneHeight(lane) + _metrics.LaneGap;
         }
-        layout.ContentHeight = y + metrics.BottomMargin;
-
-        if (previous != null)
-        {
-            var scroll = new Dictionary<string, int>();
-            foreach (var lane in previous._lanes)
-            {
-                scroll[lane.Key] = lane.ScrollX;
-            }
-            foreach (var lane in layout._lanes)
-            {
-                lane.ScrollX = scroll.GetValueOrDefault(lane.Key);
-            }
-            layout.ScrollY = previous.ScrollY;
-            layout.SetViewport(previous.ViewWidth, previous.ViewHeight);
-        }
-        return layout;
+        ContentHeight = y + _metrics.BottomMargin;
     }
 
     public IReadOnlyList<Lane> Lanes => _lanes;
@@ -175,7 +226,10 @@ public sealed class LaneLayout
 
     public int HeaderHeight(Lane lane) => lane.Section != null ? _metrics.HeaderHeight : 0;
 
-    public int LaneHeight(Lane lane) => HeaderHeight(lane) + _metrics.CellHeight + _metrics.StripHeight;
+    /// <summary>The band under a lane's pages for its scroll bar; wrapped rows never scroll, so have none.</summary>
+    public int StripHeightOf(Lane lane) => IsWrapped ? 0 : _metrics.StripHeight;
+
+    public int LaneHeight(Lane lane) => HeaderHeight(lane) + _metrics.CellHeight + StripHeightOf(lane);
 
     public Lane LaneOf(int index) => _lanes[_laneOfItem[index]];
 
@@ -185,15 +239,31 @@ public sealed class LaneLayout
                                              _metrics.LaneGap));
 
     /// <summary>Sets the size of the view and brings every scroll position back inside it.</summary>
-    public void SetViewport(int width, int height)
+    /// <returns>
+    /// Whether the lanes themselves changed, which only wrapped rows do when the width does -- the caller
+    /// has to treat that like any other change to the items.
+    /// </returns>
+    public bool SetViewport(int width, int height)
     {
+        int oldWidth = ViewWidth;
         ViewWidth = Math.Max(1, width);
         ViewHeight = Math.Max(1, height);
+        bool reflowed = false;
+        if (IsWrapped && ViewWidth != oldWidth)
+        {
+            var before = _lanes.Select(x => (x.Start, x.Count)).ToList();
+            var old = new LaneLayout(_metrics, _sections, _cellWidth);
+            old._lanes.AddRange(_lanes);
+            Rebuild();
+            TakeScrollPositions(old);
+            reflowed = !before.SequenceEqual(_lanes.Select(x => (x.Start, x.Count)));
+        }
         ScrollY = Math.Clamp(ScrollY, 0, MaxScrollY);
         foreach (var lane in _lanes)
         {
             lane.ScrollX = Math.Clamp(lane.ScrollX, 0, MaxScrollX(lane));
         }
+        return reflowed;
     }
 
     /// <returns>Whether the position changed.</returns>
@@ -228,7 +298,46 @@ public sealed class LaneLayout
         new(0, lane.Top - ScrollY + HeaderHeight(lane), ViewWidth, _metrics.CellHeight);
 
     public Rectangle StripRect(Lane lane) =>
-        new(0, lane.Top - ScrollY + HeaderHeight(lane) + _metrics.CellHeight, ViewWidth, _metrics.StripHeight);
+        new(0, lane.Top - ScrollY + HeaderHeight(lane) + _metrics.CellHeight, ViewWidth, StripHeightOf(lane));
+
+    /// <summary>
+    /// The length of a lane's scroll thumb: the share of the lane that is in view, but never shorter than
+    /// <paramref name="minLength"/> -- what a pointer can still take hold of.
+    /// </summary>
+    private int ThumbLength(Lane lane, int minLength)
+    {
+        int width = ViewWidth;
+        long total = MaxScrollX(lane) + (long) ViewWidth;
+        return (int) Math.Clamp(width * (long) ViewWidth / total, Math.Min(minLength, width), width);
+    }
+
+    /// <summary>
+    /// The thumb of a lane's scroll bar, drawn in the middle of its strip, or null when the lane does not
+    /// scroll. The strip is the bar's hit area; the thumb is only what is drawn in it.
+    /// </summary>
+    public Rectangle? Thumb(Lane lane, int thickness, int minLength)
+    {
+        int max = MaxScrollX(lane);
+        var strip = StripRect(lane);
+        if (max <= 0 || strip.Height <= 0)
+        {
+            return null;
+        }
+        int length = ThumbLength(lane, minLength);
+        int x = strip.Left + (int) ((long) (strip.Width - length) * lane.ScrollX / max);
+        thickness = Math.Min(thickness, strip.Height);
+        return new Rectangle(x, strip.Top + (strip.Height - thickness) / 2, length, thickness);
+    }
+
+    /// <summary>
+    /// Where a lane scrolls to when its thumb, taken hold of at <paramref name="startScroll"/>, is dragged
+    /// <paramref name="dx"/> pixels: the thumb's whole track is the lane's whole range.
+    /// </summary>
+    public int ScrollForThumbDrag(Lane lane, int startScroll, int dx, int minLength)
+    {
+        int track = ViewWidth - ThumbLength(lane, minLength);
+        return track <= 0 ? startScroll : startScroll + (int) ((long) dx * MaxScrollX(lane) / track);
+    }
 
     /// <summary>The cell of an item. It may lie outside the view, on any side.</summary>
     public Rectangle CellRect(int index)

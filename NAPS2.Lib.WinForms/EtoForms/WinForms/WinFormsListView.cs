@@ -11,14 +11,7 @@ namespace NAPS2.EtoForms.WinForms;
 
 public class WinFormsListView<T> : IListView<T> where T : notnull
 {
-    private Pen DefaultPen => new(_behavior.ColorScheme.PageBorderColor.ToSD(), 1);
-    private const int PageNumberTextPadding = 6;
-    private const int PageNumberSelectionPadding = 3;
-    /// <summary>How far the drop shadow reaches past the page, before DPI scaling.</summary>
-    private const int PageShadowDepth = 3;
-    private static readonly StringFormat PageNumberLabelFormat = new()
-        { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
-
+    private readonly PageCanvasPainter _painter;
     private readonly ListView _view;
     private readonly Eto.Forms.Control _viewEtoControl;
     private readonly ListViewBehavior<T> _behavior;
@@ -32,14 +25,11 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
     private bool _dropAfterItem;
     private float _dpiScale = 1f;
     private Eto.Drawing.Size _imageSize = new(48, 48);
-    // Held as the Eto bitmap, not the System.Drawing one: ToSD() hands back the *underlying* image
-    // rather than a copy, so disposing the Eto wrapper would invalidate anything kept from it.
-    private Eto.Drawing.Bitmap? _emptyStateGlyph;
-    private float _emptyStateGlyphScale;
 
     public WinFormsListView(ListViewBehavior<T> behavior)
     {
         _behavior = behavior;
+        _painter = new PageCanvasPainter(behavior.ColorScheme);
         _view = behavior.ScrollOnDrag ? new DragScrollListView() : new OverlayPaintListView();
         _view.MultiSelect = behavior.MultiSelect;
 
@@ -107,29 +97,13 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         EtoPlatform.Current.AttachDpiDependency(_viewEtoControl, scale =>
         {
             _dpiScale = scale;
+            _painter.DpiScale = scale;
             // Reset internal size based on new scale
             ImageSize = ImageSize;
         });
     }
 
     private bool UseCustomRendering => !_behavior.ShowLabels && !_behavior.Checkboxes;
-
-    /// <summary>
-    /// The empty state's glyph, tinted for the accent rather than the window foreground the icon
-    /// provider applies. Cached because the empty view repaints on every resize and scroll, and
-    /// tinting walks every pixel.
-    /// </summary>
-    private Image? GetEmptyStateGlyph(string iconName)
-    {
-        if (_emptyStateGlyph == null || _emptyStateGlyphScale != _dpiScale)
-        {
-            _emptyStateGlyph?.Dispose();
-            _emptyStateGlyph = EtoPlatform.Current.IconProvider.GetIcon(iconName, _dpiScale);
-            _emptyStateGlyph?.Tint(_behavior.ColorScheme.AccentColor);
-            _emptyStateGlyphScale = _dpiScale;
-        }
-        return _emptyStateGlyph?.ToSD();
-    }
 
     /// <summary>
     /// Draws the empty state into the list's own background, so it costs no window and therefore
@@ -143,96 +117,8 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         {
             return;
         }
-
-        var scheme = _behavior.ColorScheme;
-        var client = _view.ClientRectangle;
-        if (client.Width < 120 * _dpiScale || client.Height < 120 * _dpiScale)
-        {
-            // Too cramped to say anything useful; an elided heading is worse than nothing.
-            return;
-        }
-
-        var oldSmoothing = e.Graphics.SmoothingMode;
-        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-
-        int disc = (int) Math.Round(104 * _dpiScale);
-        int icon = (int) Math.Round(48 * _dpiScale);
-        int gap = (int) Math.Round(20 * _dpiScale);
-
-        using var titleFont = new Font(_view.Font.FontFamily, _view.Font.Size * 4 / 3, FontStyle.Bold);
-        using var hintFont = new Font(_view.Font.FontFamily, _view.Font.Size);
-        var titleSize = e.Graphics.MeasureString(info.Title, titleFont);
-        var hintSize = e.Graphics.MeasureString(info.Hint, hintFont);
-
-        int blockHeight = disc + gap + (int) Math.Ceiling(titleSize.Height) + (int) Math.Round(6 * _dpiScale) +
-                          (int) Math.Ceiling(hintSize.Height);
-        int cx = client.Left + client.Width / 2;
-        int top = client.Top + (client.Height - blockHeight) / 2;
-
-        using (var discBrush = new SolidBrush(scheme.AccentSubtleBackgroundColor.ToSD()))
-        {
-            e.Graphics.FillEllipse(discBrush, cx - disc / 2, top, disc, disc);
-        }
-
-        var glyph = GetEmptyStateGlyph(info.IconName);
-        if (glyph != null)
-        {
-            // Explicit size: the DrawImage overload without one scales by the image's embedded dpi.
-            e.Graphics.DrawImage(glyph, cx - icon / 2, top + (disc - icon) / 2, icon, icon);
-        }
-
-        int y = top + disc + gap;
-        using (var titleBrush = new SolidBrush(scheme.ForegroundColor.ToSD()))
-        {
-            e.Graphics.DrawString(info.Title, titleFont, titleBrush, cx - titleSize.Width / 2, y);
-        }
-        y += (int) Math.Ceiling(titleSize.Height) + (int) Math.Round(6 * _dpiScale);
-        using (var hintBrush = new SolidBrush(scheme.SecondaryTextColor.ToSD()))
-        {
-            e.Graphics.DrawString(info.Hint, hintFont, hintBrush, cx - hintSize.Width / 2, y);
-        }
-
-        e.Graphics.SmoothingMode = oldSmoothing;
-    }
-
-    /// <summary>
-    /// The accent-tinted backplate behind a selected page. Rounded, because it is a container --
-    /// the page image itself keeps square corners, since paper has square corners and rounding it
-    /// would clip scanned content at the edges.
-    /// </summary>
-    private void DrawSelectionBackplate(Graphics g, Rectangle rect)
-    {
-        var scheme = _behavior.ColorScheme;
-        var oldSmoothing = g.SmoothingMode;
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        float radius = FluentShapes.CONTROL_CORNER_RADIUS * _dpiScale;
-        using (var path = FluentShapes.RoundedRect(rect, radius))
-        using (var brush = new SolidBrush(scheme.HighlightBackgroundColor.ToSD()))
-        {
-            g.FillPath(brush, path);
-        }
-        using (var path = FluentShapes.RoundedRect(rect, radius))
-        using (var pen = new Pen(scheme.HighlightBorderColor.ToSD(), Math.Max(1f, _dpiScale)))
-        {
-            g.DrawPath(pen, path);
-        }
-        g.SmoothingMode = oldSmoothing;
-    }
-
-    /// <summary>
-    /// A soft shadow under a page, so it reads as lying on the canvas rather than being cut out of
-    /// it. GDI+ has no blur, so the softness comes from stacking a few outlines that each reach one
-    /// pixel further out at a lower alpha.
-    /// </summary>
-    private void DrawPageShadow(Graphics g, Rectangle page)
-    {
-        var color = _behavior.ColorScheme.PageShadowColor.ToSD();
-        int depth = Math.Max(1, (int) Math.Round(PageShadowDepth * _dpiScale));
-        for (int i = 1; i <= depth; i++)
-        {
-            using var pen = new Pen(Color.FromArgb(Math.Max(1, color.A / i), color));
-            g.DrawRectangle(pen, page.X - i, page.Y - i + 1, page.Width + 2 * i - 1, page.Height + 2 * i - 1);
-        }
+        _painter.DrawEmptyState(e.Graphics, _view.ClientRectangle, info.IconName, info.Title, info.Hint,
+            _view.Font);
     }
 
     private void CustomRenderItem(object? sender, DrawListViewItemEventArgs e)
@@ -240,107 +126,14 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         var image = ImageList.Get(e.Item);
         int imageSizeW = (int) Math.Round(_imageSize.Width * _dpiScale);
         int imageSizeH = (int) Math.Round(_imageSize.Height * _dpiScale);
-        if (_behavior.ShowPageNumbers)
-        {
-            int tp = (int) Math.Round(PageNumberTextPadding * _dpiScale);
-            int sp = (int) Math.Round(PageNumberSelectionPadding * _dpiScale);
-
-            // When page numbers are shown, we use a completely different drawing path, as we need to offset the image
-            // to have room for the page numbers, and the selection rectangle has a completely different style to
-            // encompass the page numbers too.
-            // Numbered within its own document where there are sections: which page of this document
-            // it is answers the question the operator has, where its place in the whole batch does not.
-            var section = _sections.FirstOrDefault(x => x.Contains(e.ItemIndex));
-            // The one tile of a collapsed document is not "1 / 1": it says how many pages it stands for.
-            string label = section?.CollapsedLabel ?? (section != null
-                ? $"{e.ItemIndex - section.StartIndex + 1} / {section.Count}"
-                : $"{e.ItemIndex + 1} / {_view.Items.Count}");
-            SizeF textSize = TextRenderer.MeasureText(label, _view.Font);
-            int textOffset = (int) (textSize.Height + tp);
-
-            float scaleHeight = (float) (imageSizeH - textOffset) / image.Height;
-            float scaleWidth = (float) imageSizeW / image.Width;
-
-            float scale = Math.Min(scaleWidth, scaleHeight);
-            int height = (int) Math.Round(image.Height * scale);
-            int width = (int) Math.Round(image.Width * scale);
-
-            var x = e.Bounds.Left + (e.Bounds.Width - width) / 2;
-            var y = e.Bounds.Top + (e.Bounds.Height - height - textOffset) / 2;
-
-            // Draw selection rectangle/background
-            if (e.Item.Selected)
-            {
-                Size intTextSize = Size.Ceiling(textSize);
-
-                int selectionWidth = Math.Max(width, intTextSize.Width);
-                int selectionHeight = height + tp + intTextSize.Height;
-
-                var selectionX = e.Bounds.Left + (e.Bounds.Width - width) / 2;
-
-                var selectionRect = new Rectangle(selectionX, y, selectionWidth, selectionHeight);
-                selectionRect.Inflate(sp, sp);
-                DrawSelectionBackplate(e.Graphics, selectionRect);
-            }
-
-            var pageRect = new Rectangle(x, y, width, height);
-            if (section is { Collapsed: true })
-            {
-                DrawStack(e.Graphics, pageRect);
-            }
-            DrawPageShadow(e.Graphics, pageRect);
-            e.Graphics.DrawImage(image, pageRect);
-            // The page keeps its hairline whether or not it is selected: it is the edge of the sheet,
-            // not a selection cue.
-            using (var borderPen = DefaultPen)
-            {
-                e.Graphics.DrawRectangle(borderPen, x, y, width - 1, height - 1);
-            }
-
-            // Draw the text below the image
-            using var drawBrush = new SolidBrush(_behavior.ColorScheme.ForegroundColor.ToSD());
-            float x1 = x + width / 2f;
-            float y1 = y + height + tp;
-            RectangleF labelRect = new(x1, y1, 0, textSize.Height);
-            float maxLabelWidth = Math.Min(textSize.Width, e.Bounds.Width - 2 * tp);
-            labelRect.Inflate(maxLabelWidth / 2, 0);
-            labelRect.Width += 2;
-            e.Graphics.DrawString(label, _view.Font, drawBrush, labelRect, PageNumberLabelFormat);
-        }
-        else
-        {
-            // The basic no-page-numbers drawing path
-            int width, height;
-            if (image.Width > image.Height)
-            {
-                width = imageSizeW;
-                height = (int) Math.Round(width * (image.Height / (double) image.Width));
-            }
-            else
-            {
-                height = imageSizeH;
-                width = (int) Math.Round(height * (image.Width / (double) image.Height));
-            }
-            var x = e.Bounds.Left + (e.Bounds.Width - width) / 2;
-            var y = e.Bounds.Top + (e.Bounds.Height - height) / 2;
-
-            var pageRect = new Rectangle(x, y, width, height);
-            if (e.Item.Selected)
-            {
-                var backplate = pageRect;
-                backplate.Inflate((int) Math.Round(PageNumberSelectionPadding * _dpiScale),
-                    (int) Math.Round(PageNumberSelectionPadding * _dpiScale));
-                DrawSelectionBackplate(e.Graphics, backplate);
-            }
-            if (_sections.FirstOrDefault(s => s.Contains(e.ItemIndex)) is { Collapsed: true })
-            {
-                DrawStack(e.Graphics, pageRect);
-            }
-            DrawPageShadow(e.Graphics, pageRect);
-            e.Graphics.DrawImage(image, pageRect);
-            using var borderPen = DefaultPen;
-            e.Graphics.DrawRectangle(borderPen, x, y, width - 1, height - 1);
-        }
+        var section = _sections.FirstOrDefault(x => x.Contains(e.ItemIndex));
+        string? label = _behavior.ShowPageNumbers
+            ? PageCanvasPainter.PageLabel(section, e.ItemIndex, _view.Items.Count)
+            : null;
+        var size = PageCanvasPainter.MeasurePage(image.Width, image.Height, imageSizeW, imageSizeH,
+            _painter.LabelOffset(_view.Font, label != null));
+        _painter.DrawPage(e.Graphics, e.Bounds, size, label, _view.Font, e.Item.Selected,
+            section is { Collapsed: true }, (g, rect) => g.DrawImage(image, rect));
     }
 
     public Eto.Drawing.Size ImageSize
@@ -463,8 +256,9 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         ListViewGroups.HeaderBounds(_view, sectionIndex);
 
     /// <summary>
-    /// The heading of each section: a status dot, the document's name, and a quieter line saying how
-    /// many pages it has and where it stands.
+    /// The heading of each section: a status shape, the document's name, and a quieter line saying how
+    /// many pages it has and where it stands. The drawing is <see cref="PageCanvasPainter"/>'s; the band
+    /// the native control reserves is ours to fill first.
     /// </summary>
     private void DrawSectionHeaders(object? sender, PaintEventArgs e)
     {
@@ -472,12 +266,8 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         {
             return;
         }
-        var scheme = _behavior.ColorScheme;
-        var oldSmoothing = e.Graphics.SmoothingMode;
-        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         using var titleFont = new Font(_view.Font, FontStyle.Bold);
-        int pad = (int) Math.Round(LeonardoTokens.Space.S * _dpiScale);
-        int iconSize = (int) Math.Round(LeonardoTokens.Size.Icon * _dpiScale);
+        using var background = new SolidBrush(_behavior.ColorScheme.CanvasColor.ToSD());
         for (int i = 0; i < _sections.Count; i++)
         {
             var band = HeaderBandFor(i);
@@ -486,83 +276,10 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
                 continue;
             }
             var section = _sections[i];
-            var rect = band.Value;
-            using (var background = new SolidBrush(_behavior.ColorScheme.CanvasColor.ToSD()))
-            {
-                e.Graphics.FillRectangle(background, rect);
-            }
-            // The status as a shape (check, cross, exclamation mark), the way the document list
-            // shows it, rather than a coloured dot: a dot says nothing without colour vision or in a
-            // contrast theme. The column is kept for a section without an icon, so titles line up.
-            var mark = CollapseMarkFor(rect);
-            if (section.CanCollapse)
-            {
-                DrawCollapseMark(e.Graphics, mark, section.Collapsed);
-            }
-            // The column is kept for a section that cannot collapse, so the icons and titles line up.
-            var icon = new Rectangle(mark.Right + pad / 2, rect.Top + (rect.Height - iconSize) / 2, iconSize, iconSize);
-            var (arrive, confirmation) = section.DocumentId is { } id && _sectionMotion != null
-                ? _sectionMotion(id)
-                : (0f, 0f);
-            if (arrive > 0)
-            {
-                // Leonardo's arrive marker: a short accent bar at the start of the heading, in the gap
-                // before the icon, fading out after the hold.
-                int barWidth = Math.Max(2, (int) Math.Round(3 * _dpiScale));
-                var bar = new Rectangle(mark.Left - pad / 2 - barWidth, icon.Top, barWidth, iconSize);
-                using var path = FluentShapes.RoundedRect(bar, barWidth / 2f);
-                using var brush = new SolidBrush(Color.FromArgb((int) (arrive * 255), scheme.AccentColor.ToSD()));
-                e.Graphics.FillPath(brush, path);
-            }
-            if (confirmation > 0 && section.IconName != null)
-            {
-                // Just filed: green for a moment, then the neutral the heading keeps. Not cached -- every
-                // frame is a different colour, and the cache would keep all of them.
-                var color = ColorScheme.Mix(section.Color,
-                    scheme.GetSeverityColor(Notifications.NotificationSeverity.Success), confirmation);
-                using var tinted = EtoPlatform.Current.IconProvider.GetIcon(section.IconName, _dpiScale)?.Tint(color);
-                if (tinted != null)
-                {
-                    using var image = tinted.ToSD();
-                    e.Graphics.DrawImage(image, icon);
-                }
-            }
-            else if (GetSectionIcon(section) is { } image)
-            {
-                e.Graphics.DrawImage(image, icon);
-            }
-            var titleSize = TextRenderer.MeasureText(section.Title, titleFont);
-            int x = icon.Right + pad;
-            int y = rect.Top + (rect.Height - titleSize.Height) / 2;
-            TextRenderer.DrawText(e.Graphics, section.Title, titleFont, new Point(x, y),
-                scheme.ForegroundColor.ToSD());
-            // Leonardo's meta role. No rule under the heading: the band and the white space are the
-            // hierarchy, and a line per document drew a ledger across the canvas.
-            TextRenderer.DrawText(e.Graphics, section.Meta, _view.Font,
-                new Point(x + titleSize.Width + pad, y), scheme.TertiaryTextColor.ToSD());
+            e.Graphics.FillRectangle(background, band.Value);
+            var motion = section.DocumentId is { } id && _sectionMotion != null ? _sectionMotion(id) : (0f, 0f);
+            _painter.DrawHeading(e.Graphics, band.Value, section, titleFont, _view.Font, motion);
         }
-        e.Graphics.SmoothingMode = oldSmoothing;
-    }
-
-    private readonly Dictionary<(string name, Eto.Drawing.Color color, float scale), Image?> _sectionIcons = new();
-
-    /// <summary>
-    /// The tinted status icon for a section heading, cached because headings are painted on every
-    /// scroll step and tinting allocates a bitmap.
-    /// </summary>
-    private Image? GetSectionIcon(ListViewSection section)
-    {
-        if (section.IconName == null)
-        {
-            return null;
-        }
-        var key = (section.IconName, section.Color, _dpiScale);
-        if (!_sectionIcons.TryGetValue(key, out var image))
-        {
-            image = EtoPlatform.Current.IconProvider.GetIcon(section.IconName, _dpiScale)?.Tint(section.Color).ToSD();
-            _sectionIcons[key] = image;
-        }
-        return image;
     }
 
     /// <summary>
@@ -575,20 +292,7 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         {
             return;
         }
-        var bounds = Items[_dropIndex].Bounds;
-        int width = Math.Max(2, (int) Math.Round(3 * _dpiScale));
-        int inset = (int) Math.Round(8 * _dpiScale);
-        var bar = new Rectangle(
-            _dropAfterItem ? bounds.Right - width : bounds.Left,
-            bounds.Top + inset, width, Math.Max(1, bounds.Height - 2 * inset));
-        var oldSmoothing = e.Graphics.SmoothingMode;
-        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using (var path = FluentShapes.RoundedRect(bar, width / 2f))
-        using (var brush = new SolidBrush(_behavior.ColorScheme.AccentColor.ToSD()))
-        {
-            e.Graphics.FillPath(brush, path);
-        }
-        e.Graphics.SmoothingMode = oldSmoothing;
+        _painter.DrawDropBar(e.Graphics, Items[_dropIndex].Bounds, _dropAfterItem);
     }
 
     private void SetDropIndicator(int index, bool afterItem)
@@ -619,7 +323,7 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
             {
                 // The mark's own column, widened to the band's height and out to the edge: a 16 px
                 // glyph is the drawing, not the target.
-                var mark = CollapseMarkFor(band);
+                var mark = _painter.CollapseMarkFor(band);
                 if (_sections[i].CanCollapse && e.X <= mark.Right + (int) Math.Round(LeonardoTokens.Space.XS * _dpiScale))
                 {
                     SectionToggled?.Invoke(this, i);
@@ -633,52 +337,6 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         }
     }
 
-    /// <summary>Where a heading's collapse mark goes: a square at the start of the band.</summary>
-    private Rectangle CollapseMarkFor(Rectangle band)
-    {
-        int pad = (int) Math.Round(LeonardoTokens.Space.S * _dpiScale);
-        int size = (int) Math.Round(LeonardoTokens.Size.Icon * _dpiScale);
-        return new Rectangle(band.Left + pad, band.Top + (band.Height - size) / 2, size, size);
-    }
-
-    /// <summary>
-    /// The chevron that says whether a section is open: pointing down over pages that are shown,
-    /// pointing at the heading's text when they are folded away behind the first one -- the way
-    /// Explorer's own group headings draw it. Two strokes rather than an icon, because it is drawn at
-    /// every scroll step for every heading and its colour follows the theme.
-    /// </summary>
-    private void DrawCollapseMark(Graphics g, Rectangle mark, bool collapsed)
-    {
-        float cx = mark.Left + mark.Width / 2f, cy = mark.Top + mark.Height / 2f;
-        float arm = mark.Width / 4f, depth = mark.Width / 8f;
-        using var pen = new Pen(_behavior.ColorScheme.SecondaryTextColor.ToSD(), Math.Max(1f, 1.5f * _dpiScale))
-        {
-            StartCap = System.Drawing.Drawing2D.LineCap.Round,
-            EndCap = System.Drawing.Drawing2D.LineCap.Round,
-            LineJoin = System.Drawing.Drawing2D.LineJoin.Round
-        };
-        var points = collapsed
-            ? new[] { new PointF(cx - depth, cy - arm), new PointF(cx + depth, cy), new PointF(cx - depth, cy + arm) }
-            : new[] { new PointF(cx - arm, cy - depth), new PointF(cx, cy + depth), new PointF(cx + arm, cy - depth) };
-        g.DrawLines(pen, points);
-    }
-
-    /// <summary>
-    /// Two sheets showing behind a page that stands for a collapsed document, so the one tile reads as
-    /// a stack rather than as a document that happens to have one page.
-    /// </summary>
-    private void DrawStack(Graphics g, Rectangle page)
-    {
-        int step = Math.Max(2, (int) Math.Round(3 * _dpiScale));
-        using var fill = new SolidBrush(_behavior.ColorScheme.BackgroundColor.ToSD());
-        using var pen = DefaultPen;
-        for (int i = 2; i >= 1; i--)
-        {
-            var sheet = new Rectangle(page.X + i * step, page.Y + i * step, page.Width - 1, page.Height - 1);
-            g.FillRectangle(fill, sheet);
-            g.DrawRectangle(pen, sheet);
-        }
-    }
 
     /// <summary>The section the given y coordinate falls in, heading band included.</summary>
     private ListViewSection? SectionAt(int y)
@@ -904,6 +562,25 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
             }
             return;
         }
+    }
+
+    public (int First, int Last) GetVisibleRange()
+    {
+        int first = -1, last = -1;
+        var client = _view.ClientRectangle;
+        for (int i = 0; i < Items.Count; i++)
+        {
+            if (!Items[i].Bounds.IntersectsWith(client))
+            {
+                continue;
+            }
+            if (first < 0)
+            {
+                first = i;
+            }
+            last = i;
+        }
+        return (first, last);
     }
 
     private void ScrollToSelection()

@@ -330,6 +330,65 @@ The corner buttons share a row with the notification column, so notifications ta
 push them off its bottom edge. A batch no longer does that -- see **What a batch says while it is
 filed** -- but a run of *failed* uploads still can: each of those keeps a card of its own.
 
+### Lanes: one row per document
+
+The canvas has a second view, behind the toggle beside the page-number button and the check box in the
+settings dialog (`ShowDocumentLanes`, off by default): every document is one row of pages that scrolls
+sideways on its own, rows stacked. At 200 pages the grid shows less than one document per screen and the
+rows show three, headings included. The grid is still the default and **its pixels are pinned**: the
+50- and 200-page screenshots in `docs/prototypes/lanes` were compared against a build without the lanes,
+plain, with numbers, selected and collapsed, and nothing differs.
+
+- **Three files carry it, and none of them knows WinForms but the last two.** `LaneLayout` (in `NAPS2.Lib`)
+  says where everything is and what a point means -- lanes, cells, hit testing, **the drop position**,
+  the neighbour for Up and Down, scrolling, the scroll thumb. `WinFormsLanesView` draws and takes the
+  input; `LanesAutomation` is what a screen reader sees. It is a canvas of its own because a grouped
+  comctl32 list view never scrolls sideways (see *Sections in the canvas*).
+- **`DropEventArgs.Position` and `AnchorIndex` mean exactly what `WinFormsListView.GetDragPosition`
+  reports.** The left half of a page joins its document, the right half of the page before joins that
+  one, past a row's end is after its last page. `LaneLayoutTests` pins it; extend it, never loosen it,
+  because a wrong answer files a page under the wrong document with nothing on screen saying so.
+- **One copy of how the canvas looks.** `PageCanvasPainter` draws a page (shadow, selection, stack, number),
+  a heading, the drop bar and the empty state for both views; `PageCanvasGeometry` (in `NAPS2.Lib`, tested)
+  decides a page's size and number. The geometry -- where things are -- stays with whoever lays the pages
+  out. Change a measure in the painter and you have changed the grid too.
+- **Switching is in place** (`DesktopForm.SwitchCanvas`). The canvas sits in a `CanvasHost`, and the new
+  view is given `CanvasPages` -- not the image list, for the reason given under *Sections in the canvas* --
+  with the selection, and the pages that were on screen are scrolled back into view
+  (`IListView.GetVisibleRange`). Rebuilding the window, as a language change does, flickered and lost the
+  scroll position. `CanvasHost` has to be a subclass: `GetPreferredSize` treats a plain `Panel` as its
+  content, and a list view's preferred size is its content's, which pushed the bottom of every panel off the
+  screen.
+- **No documents means wrapped rows, not one endless row.** With no section at all -- imported pages, or a
+  profile that saves and uploads nothing, so no document exists -- `LaneLayout.IsWrapped` breaks the pages
+  into rows that fit the view, follows the width, and reserves no scroll strip. They are ordinary lanes, so
+  nothing downstream has a case of its own. Disabling the toggle was weighed and rejected: the setting is a
+  standing preference, so a scan that arrives without documents, or "Remove finished", would have to swap
+  the view under the operator, or leave a toggle that says on over a canvas that is not.
+- **The scroll bar of a lane is drawn, not a window per lane.** It is the Windows 11 list view's pattern: a
+  hairline that thickens, with its track, under the pointer. Native `HScrollBar`s would be classic comctl32
+  bars (the reason `FluentProgressBar` is drawn), child windows moved on every vertical scroll step, and a
+  second UI Automation element for what the lane's `Scroll` pattern already says. The strip it lives in is
+  the whole hit area (16 epx for a 3 epx hairline), a click in the track pages the lane, and **the pages
+  fade into the canvas at an edge there is more behind** -- without that a page cut in half looks like the
+  end of the row.
+- **Right to left is mirrored at the edge.** `LaneLayout` works in logical coordinates from the start of a
+  lane; the view turns pointer positions into them (`Logical`) and layout rectangles into device ones
+  (`Dev`), so the layout and its tests know nothing of the language. The vertical bar docks left, the arrow
+  keys and a horizontal wheel flip, and the heading is laid out from the right (`DrawHeading(..., rtl)`;
+  the grid never asks for that -- its native control draws left to right whatever the language).
+- **The lock needs nothing in `ConfigSerializer`.** The entries there for `ShowPageNumbers` only convert the
+  pre-XML settings file, which never had this setting; an element with `mode="override"` in the application
+  config locks it, and `DocumentLanesConfigTests` says so. The toolbar button is left out when it is locked.
+- **Cost while a scan arrives was measured, and no change was justified.** 200 pages in 6 documents, Debug:
+  28 canvas updates took 145 ms in all (109 for thumbnails, 35 for laying out again, 19 ms at most for
+  one), 225 repaints 1.0 s over the two minutes; the grid took 213 ms for the same scan. Every update lays
+  out all lanes again and empties the draw cache, which is linear in the pages per update: fine at 200,
+  worth measuring again before anyone scans thousands.
+- **Not looked at by a person:** Narrator, a Windows contrast theme, touch, and a second monitor at another
+  scale. Every colour is `ColorScheme`'s, the focus rectangle is the system's, and the view follows
+  `AttachDpiDependency`, so none of it should differ -- but nobody has looked.
+
 ### Pasting pages
 
 A paste goes directly behind the selection -- behind its last page in window order -- and the pasted
@@ -1168,6 +1227,10 @@ list the headings are worked out over),
 starts which animation, and that nothing already there when a window opens is announced as new),
 `DocumentWorkflowMigrationTests` (reading old profiles), `BarcodeDetectionPlanTests` (whether to decode
 at all) and `PhantomBarcodeTests` (what a noisy page yields).
+
+`LaneLayoutTests` (where everything is in the lanes view and what a point means -- above all the drop
+position -- plus wrapped rows and the scroll thumb), `PageCanvasGeometryTests` (how big a page is drawn and
+what its number says, in either view) and `DocumentLanesConfigTests` (the administrator lock).
 
 `ProfileFileTransferTests` covers what an exported profile takes to another machine and what it must
 never take -- both secrets, in both directions, including out of a file that still holds one.

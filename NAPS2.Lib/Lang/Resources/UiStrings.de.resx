@@ -1621,6 +1621,9 @@
   <data name="LanesUnassignedPages" xml:space="preserve">
     <value>Seiten ohne Dokument</value>
   </data>
+  <data name="LanesRowName" xml:space="preserve">
+    <value>Seiten, Zeile {0} von {1}</value>
+  </data>
   <data name="DocumentActivityWriting" xml:space="preserve">
     <value>Datei wird geschrieben...</value>
   </data>
