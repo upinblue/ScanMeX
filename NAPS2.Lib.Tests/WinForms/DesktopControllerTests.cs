@@ -57,7 +57,8 @@ public class DesktopControllerTests : ContextualTests
         _imageClipboard = new ImageClipboard();
         _exportHelper = Substitute.For<IExportController>();
         _dialogHelper = Substitute.For<DialogHelper>();
-        _desktopImagesController = new DesktopImagesController(_imageList);
+        _desktopImagesController = new DesktopImagesController(_imageList,
+            new DocumentPageTracker(_imageList, new DocumentQueue()));
         _desktopScanController = Substitute.For<IDesktopScanController>();
         _desktopFormProvider = new DesktopFormProvider();
         _scannedImagePrinter = Substitute.For<IScannedImagePrinter>();

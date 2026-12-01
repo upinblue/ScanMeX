@@ -250,6 +250,24 @@ reference, which is what two scans with one profile give you. A profile edited b
 therefore refuse a merge that would have been fine; refusing is the conservative direction, since the
 profile is what decides the folder, the name and the archive.
 
+### Pasting pages
+
+A paste goes directly behind the selection -- behind its last page in window order -- and the pasted
+pages join the document of the page they are put behind (`DesktopImagesController.ReceivePastedImage`,
+`DocumentPageTracker.ReportInsert`). They used to go to the end of the window like a scan.
+
+- **Putting them there is only half of it.** A new page belongs to no document, and one of those in the
+  middle of a document cuts it into two runs; `MakeRunsContiguous` then keeps the longer one and the
+  shorter one stops belonging to the document, for pages nobody touched. This is the one case where a
+  new page adopts a neighbour, and it is safe because the operator named the neighbour.
+- **The position is decided once, when the paste starts.** The pages arrive one at a time as they are
+  decoded, each with a sync of its own, which is why the hint is kept per page rather than for "the next
+  sync" the way a move's is.
+- **A paste into an archived document, or one being filed right now, goes behind that document** and
+  belongs to none. With nothing selected it goes to the end, as before. Both say so in the console.
+- A drop from another ScanMe window still goes to the end, whatever the drop position: it comes in
+  through the same import and has not been given the anchor a drop inside the window has.
+
 ### Splitting and merging documents
 
 `DocumentEditor` is what a missed separator sheet costs to repair -- and a sheet that separated where it

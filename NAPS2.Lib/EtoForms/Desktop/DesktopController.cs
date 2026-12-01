@@ -376,7 +376,11 @@ public class DesktopController
     internal void ImportDirect(ImageTransferData data, bool copy)
     {
         var op = _operationFactory.Create<DirectImportOperation>();
-        if (op.Start(data, copy, _desktopImagesController.ReceiveScannedImage(),
+        // A paste goes behind the selection; a drop from another window goes where a scan would.
+        var receiver = copy
+            ? _desktopImagesController.ReceivePastedImage()
+            : _desktopImagesController.ReceiveScannedImage();
+        if (op.Start(data, copy, receiver,
                 new DirectImportParams { ThumbnailSize = _thumbnailController.RenderSize }))
         {
             _operationProgress.ShowProgress(op);
@@ -392,13 +396,15 @@ public class DesktopController
         else if (Clipboard.Instance.ContainsImage)
         {
             var etoBitmap = (Bitmap) Clipboard.Instance.Image;
+            // Taken here, on the UI thread: where the page goes is read off the selection as it is now.
+            var receiver = _desktopImagesController.ReceivePastedImage();
             Task.Run(() =>
             {
                 var image = EtoPlatform.Current.FromBitmap(etoBitmap);
                 var processedImage = _scanningContext.CreateProcessedImage(image);
                 processedImage = ImportPostProcessor.AddPostProcessingData(processedImage, image,
                     _thumbnailController.RenderSize, new BarcodeDetectionOptions(), true);
-                _desktopImagesController.ReceiveScannedImage()(processedImage);
+                receiver(processedImage);
             });
         }
     }

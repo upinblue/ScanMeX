@@ -57,6 +57,13 @@ public class DocumentPageTracker : IDisposable
     /// </summary>
     private UiImage? _dropAnchor;
 
+    /// <summary>
+    /// Pages put into the window behind a page the operator chose -- a paste -- and the page each was
+    /// put behind. Unlike <see cref="_movedPages"/> this is kept per page rather than for the next sync:
+    /// a paste delivers its pages one at a time as they are decoded, each with a sync of its own.
+    /// </summary>
+    private readonly Dictionary<UiImage, UiImage> _insertedBehind = new();
+
     private readonly object _lock = new();
     private bool _syncing;
 
@@ -90,6 +97,23 @@ public class DocumentPageTracker : IDisposable
         {
             _movedPages = pages.ToList();
             _dropAnchor = droppedOnto;
+        }
+    }
+
+    /// <summary>
+    /// Says that a page is about to be put into the window directly behind another one, on purpose --
+    /// a paste behind the selection. The new page joins the document of the page it is put behind.
+    /// </summary>
+    /// <remarks>
+    /// A new page otherwise never adopts a neighbour, which is right for a scan and for an import and
+    /// wrong here: a page belonging to no document in the middle of a document cuts it into two runs,
+    /// and the shorter one then stops belonging to it without anyone having touched those pages.
+    /// </remarks>
+    public void ReportInsert(UiImage page, UiImage behind)
+    {
+        lock (_lock)
+        {
+            _insertedBehind[page] = behind;
         }
     }
 
@@ -190,6 +214,30 @@ public class DocumentPageTracker : IDisposable
         var locked = _queue.Documents
             .Where(x => x.IsFiledRemotely || x.Status == DocumentStatus.Working)
             .ToHashSet();
+
+        // Pasted pages take the document of the page they were put behind. In window order, so a run of
+        // pasted pages resolves front to back: the second one sits behind the first.
+        foreach (var page in images)
+        {
+            if (!_insertedBehind.Remove(page, out var behind))
+            {
+                continue;
+            }
+            if (!before.TryGetValue(behind, out var target))
+            {
+                // Behind a page that belongs to no document; the new one belongs to none either.
+                continue;
+            }
+            if (locked.Contains(target) || !target.HasAdoptedWindowPages)
+            {
+                ScanConsole.Document(
+                    $"A page was pasted behind a page of {target.Describe()}, which cannot take pages " +
+                    "at this moment; the pasted page belongs to no document.");
+                continue;
+            }
+            before[page] = target;
+            ScanConsole.Document($"A pasted page joins {target.Describe()}, behind the page it was pasted after.");
+        }
 
         var movedPages = _movedPages;
         var dropAnchor = _dropAnchor;

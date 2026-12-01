@@ -449,6 +449,126 @@ public class DocumentPageTrackerTests : ContextualTests
         Assert.All(pages, page => Assert.Same(second, _pageTracker.DocumentFor(page)));
     }
 
+    [Fact]
+    public async Task APastedPageGoesBehindTheSelectionAndJoinsItsDocument()
+    {
+        // Pasted pages used to go to the end of the window. Putting one behind the selection is only
+        // half of it: a new page belongs to no document, and one of those in the middle of a document
+        // cuts it in two -- the shorter half then stops belonging to it, for pages nobody touched.
+        var pipeline = CreatePipeline();
+        var profile = WaitingProfile();
+        await ScanIntoWindow(pipeline, profile, ImageResources.dog, ImageResources.dog_gray,
+            ImageResources.dog);
+        await ScanIntoWindow(pipeline, profile, ImageResources.dog_gray, ImageResources.dog);
+        var first = _queue.Documents[0];
+        var second = _queue.Documents[1];
+        var original = _imageList.Images.ToList();
+
+        Paste(behind: original[0], ImageResources.dog_gray);
+
+        var pasted = _imageList.Images[1];
+        Assert.DoesNotContain(pasted, original);
+        Assert.Equal(6, _imageList.Images.Count);
+        Assert.Same(first, _pageTracker.DocumentFor(pasted));
+        Assert.Equal(4, first.PageCount);
+        Assert.Equal(2, second.PageCount);
+        // The pages behind the pasted one are the ones that used to fall out of the document.
+        Assert.Same(first, _pageTracker.DocumentFor(original[1]));
+        Assert.Same(first, _pageTracker.DocumentFor(original[2]));
+        Assert.False(first.FileMatchesPages);
+    }
+
+    [Fact]
+    public async Task SeveralPastedPagesStayTogetherInTheOrderTheyArrive()
+    {
+        var pipeline = CreatePipeline();
+        var profile = WaitingProfile();
+        await ScanIntoWindow(pipeline, profile, ImageResources.dog, ImageResources.dog_gray);
+        await ScanIntoWindow(pipeline, profile, ImageResources.dog);
+        var first = _queue.Documents[0];
+        var original = _imageList.Images.ToList();
+
+        Paste(behind: original[1], ImageResources.dog, ImageResources.dog_gray);
+
+        // Behind the first document's last page, which is also directly in front of the second one:
+        // the pages join the document of the page they were pasted behind, not the one that follows.
+        Assert.Equal(original[1], _imageList.Images[1]);
+        Assert.Equal(original[2], _imageList.Images[4]);
+        Assert.Same(first, _pageTracker.DocumentFor(_imageList.Images[2]));
+        Assert.Same(first, _pageTracker.DocumentFor(_imageList.Images[3]));
+        Assert.Equal(4, first.PageCount);
+        Assert.Equal(1, _queue.Documents[1].PageCount);
+    }
+
+    [Fact]
+    public async Task APasteBehindTheLastOfSeveralSelectedPagesGoesBehindThatOne()
+    {
+        var pipeline = CreatePipeline();
+        await ScanIntoWindow(pipeline, WaitingProfile(), ImageResources.dog, ImageResources.dog_gray,
+            ImageResources.dog);
+        var original = _imageList.Images.ToList();
+        // Selected back to front, so "last" has to mean the last in the window, not the last clicked.
+        _imageList.UpdateSelection(ListSelection.From([original[1], original[0]]));
+
+        ReceivePasted(ImageResources.dog_gray);
+
+        Assert.Equal(original[1], _imageList.Images[1]);
+        Assert.Equal(original[2], _imageList.Images[3]);
+    }
+
+    [Fact]
+    public async Task APasteWithNothingSelectedGoesToTheEndAndJoinsNothing()
+    {
+        var pipeline = CreatePipeline();
+        await ScanIntoWindow(pipeline, WaitingProfile(), ImageResources.dog, ImageResources.dog_gray);
+        var document = Assert.Single(_queue.Documents);
+        _imageList.UpdateSelection(ListSelection.Empty<UiImage>());
+
+        ReceivePasted(ImageResources.dog);
+
+        Assert.Null(_pageTracker.DocumentFor(_imageList.Images[2]));
+        Assert.Equal(2, document.PageCount);
+    }
+
+    [Fact]
+    public async Task APasteIntoAnArchivedDocumentGoesBehindItAndLeavesItAlone()
+    {
+        // Its pages are the record of what is in the archive. A page put between them would be drawn
+        // inside a document that cannot take it, so it goes directly behind the document instead.
+        var pipeline = CreatePipeline();
+        var profile = WaitingProfile();
+        await ScanIntoWindow(pipeline, profile, ImageResources.dog, ImageResources.dog_gray);
+        await ScanIntoWindow(pipeline, profile, ImageResources.dog);
+        var archived = _queue.Documents[0];
+        archived.CompletedTargets.Add("SharePoint");
+        var original = _imageList.Images.ToList();
+
+        Paste(behind: original[0], ImageResources.dog_gray);
+
+        Assert.Equal(original[1], _imageList.Images[1]);
+        var pasted = _imageList.Images[2];
+        Assert.Null(_pageTracker.DocumentFor(pasted));
+        Assert.Equal(2, archived.PageCount);
+        Assert.Equal(1, _queue.Documents[1].PageCount);
+    }
+
+    /// <summary>A paste the way the desktop performs one: behind the selection, one page at a time.</summary>
+    private void Paste(UiImage behind, params byte[][] images)
+    {
+        _imageList.UpdateSelection(ListSelection.From([behind]));
+        ReceivePasted(images);
+    }
+
+    private void ReceivePasted(params byte[][] images)
+    {
+        var receive = new NAPS2.EtoForms.Desktop.DesktopImagesController(_imageList, _pageTracker)
+            .ReceivePastedImage();
+        foreach (var image in CreateScannedImages(images))
+        {
+            receive(image);
+        }
+    }
+
     /// <summary>
     /// A drop, the way ImageListActions performs one: the pages that were picked up are named, and then
     /// the window is rearranged. Without an anchor, which is a drop from a list view that cannot say
