@@ -20,6 +20,10 @@
 #   scanme_*                                      ScanMe's own wordmark, shown in the About dialog;
 #                                                 a brand mark, not a glyph, so it is neither
 #                                                 generated nor tinted
+#   upinblue_*                                    the up in blue wordmark in the About dialog, in the
+#                                                 three colours Leonardo allows. The files are the
+#                                                 ones from Leonardo's brand folder, unchanged: the
+#                                                 logo is never redrawn, recoloured or tinted
 #   scanner_*                                     device illustrations in the device picker; the
 #                                                 default/lock/wireless/gray variants encode state
 #                                                 through colour and have no Fluent equivalent

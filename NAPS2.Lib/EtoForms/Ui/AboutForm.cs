@@ -1,3 +1,4 @@
+using Eto.Drawing;
 using Eto.Forms;
 using NAPS2.EtoForms.Layout;
 using NAPS2.Scan;
@@ -42,6 +43,49 @@ public class AboutForm : EtoDialogBase
         };
     }
 
+    /// <summary>The wordmark's width: as wide as the product icon above it, and above Leonardo's
+    /// minimum of 120 px, below which the short form "uib" would have to be used instead.</summary>
+    private const int WORDMARK_WIDTH = 128;
+
+    /// <summary>
+    /// The up in blue wordmark, under the product icon: the dialog says who publishes ScanMe, and until
+    /// now it said so in a line of text only.
+    /// </summary>
+    /// <remarks>
+    /// The three files are Leonardo's own, unchanged, and are only ever scaled as a whole -- the logo is
+    /// never redrawn, recoloured or tinted, which is why it does not go through the icon provider.
+    /// Which one is shown follows the combinations Leonardo allows: brand on a light surface, white on
+    /// a dark one, and in a contrast theme white or depth, whichever the system's background leaves
+    /// readable. The clear space the logo asks for (about 6 % of its width) is the spacing around it.
+    /// </remarks>
+    private Control CreateWordmark()
+    {
+        var scheme = EtoPlatform.Current.ColorScheme;
+        var background = scheme.BackgroundColor;
+        var onDark = background.ToHSB().B < 0.5f;
+        var data = scheme.HighContrast
+            ? (onDark ? Icons.upinblue_wordmark_white : Icons.upinblue_wordmark_depth)
+            : (onDark ? Icons.upinblue_wordmark_white : Icons.upinblue_wordmark);
+
+        var view = new ImageView();
+        EtoPlatform.Current.SetAccessibleName(view, AppBranding.Company);
+        EtoPlatform.Current.AttachDpiDependency(this, scale =>
+        {
+            using var source = new Bitmap(data);
+            int width = (int) Math.Round(WORDMARK_WIDTH * scale);
+            int height = (int) Math.Round(width * (source.Height / (double) source.Width));
+            var scaled = new Bitmap(width, height, PixelFormat.Format32bppRgba);
+            using (var graphics = new Graphics(scaled))
+            {
+                graphics.Clear(Colors.Transparent);
+                graphics.ImageInterpolation = ImageInterpolation.High;
+                graphics.DrawImage(source, 0, 0, width, height);
+            }
+            view.Image = scaled;
+        });
+        return view;
+    }
+
     protected override void BuildLayout()
     {
         FormStateController.Resizable = false;
@@ -51,6 +95,7 @@ public class AboutForm : EtoDialogBase
         LayoutController.Content = L.Row(
             L.Column(
                 new ImageView { Image = Icons.scanme_128.ToEtoImage() },
+                CreateWordmark().Padding(top: LeonardoTokens.Space.M),
                 C.Filler()
             ).Padding(right: 12),
             L.Column(

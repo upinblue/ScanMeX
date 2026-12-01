@@ -283,6 +283,15 @@
   <data name="scanme_128" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>Icons\scanme-128.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </data>
+  <data name="upinblue_wordmark" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>Icons\upinblue-wordmark.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
+  <data name="upinblue_wordmark_depth" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>Icons\upinblue-wordmark-depth.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
+  <data name="upinblue_wordmark_white" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>Icons\upinblue-wordmark-white.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
   <data name="scanner_128" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>Icons\scanner-128.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </data>

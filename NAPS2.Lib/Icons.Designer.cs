@@ -1762,6 +1762,36 @@ namespace NAPS2 {
         /// <summary>
         ///   Looks up a localized resource of type System.Byte[].
         /// </summary>
+        internal static byte[] upinblue_wordmark {
+            get {
+                object obj = ResourceManager.GetObject("upinblue_wordmark", resourceCulture);
+                return ((byte[])(obj));
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized resource of type System.Byte[].
+        /// </summary>
+        internal static byte[] upinblue_wordmark_depth {
+            get {
+                object obj = ResourceManager.GetObject("upinblue_wordmark_depth", resourceCulture);
+                return ((byte[])(obj));
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized resource of type System.Byte[].
+        /// </summary>
+        internal static byte[] upinblue_wordmark_white {
+            get {
+                object obj = ResourceManager.GetObject("upinblue_wordmark_white", resourceCulture);
+                return ((byte[])(obj));
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized resource of type System.Byte[].
+        /// </summary>
         internal static byte[] scanme_128 {
             get {
                 object obj = ResourceManager.GetObject("scanme_128", resourceCulture);

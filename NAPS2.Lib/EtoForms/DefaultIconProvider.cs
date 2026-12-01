@@ -23,7 +23,7 @@ public class DefaultIconProvider : IIconProvider
     private static readonly string[] UntintedPrefixes =
     [
         "apple_mail", "favicon", "gmail", "outlooknew", "outlookweb", "scanme", "scanner_",
-        "thunderbird"
+        "thunderbird", "upinblue"
     ];
 
     public Bitmap? GetIcon(string name, float scale = 1f, bool oversized = false)
