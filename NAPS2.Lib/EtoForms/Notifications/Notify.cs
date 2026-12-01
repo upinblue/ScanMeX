@@ -13,7 +13,8 @@ public class Notify : INotify
 
     public void PdfSaved(string path)
     {
-        _notificationManager.Show(new SaveNotification(MiscResources.PdfSaved, path));
+        _notificationManager.ShowMerged<PdfSavedNotification>(
+            existing => PdfSavedNotification.Merge(existing, path));
     }
 
     public void ImagesSaved(int imageCount, string path)
@@ -26,9 +27,8 @@ public class Notify : INotify
 
     public void DocumentUploaded(string fileName, string targets)
     {
-        _notificationManager.Show(new MessageNotification(
-            string.Format(UiStrings.UploadNotificationSucceeded, targets), fileName,
-            NotificationSeverity.Success));
+        _notificationManager.ShowMerged<UploadedNotification>(
+            existing => UploadedNotification.Merge(existing, fileName, targets));
     }
 
     public void DocumentUploadFailed(string fileName, string message)

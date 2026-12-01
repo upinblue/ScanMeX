@@ -1706,6 +1706,39 @@
   <data name="PageNumbersHidden" xml:space="preserve">
     <value>Show page numbers, off</value>
   </data>
+  <data name="DocumentActivityWriting" xml:space="preserve">
+    <value>Writing the file...</value>
+  </data>
+  <data name="DocumentActivitySharePoint" xml:space="preserve">
+    <value>Uploading to SharePoint...</value>
+  </data>
+  <data name="DocumentActivitySap" xml:space="preserve">
+    <value>Uploading to SAP ArchiveLink...</value>
+  </data>
+  <data name="BatchWriting" xml:space="preserve">
+    <value>Document {0} of {1}: writing {2}...</value>
+  </data>
+  <data name="BatchSharePoint" xml:space="preserve">
+    <value>Document {0} of {1}: uploading {2} to SharePoint...</value>
+  </data>
+  <data name="BatchSap" xml:space="preserve">
+    <value>Document {0} of {1}: uploading {2} to SAP ArchiveLink...</value>
+  </data>
+  <data name="BatchWorking" xml:space="preserve">
+    <value>Document {0} of {1}: working on {2}...</value>
+  </data>
+  <data name="PdfsSavedCount" xml:space="preserve">
+    <value>{0} PDF files saved.</value>
+  </data>
+  <data name="UploadNotificationSucceededCount" xml:space="preserve">
+    <value>{0} documents uploaded to {1}</value>
+  </data>
+  <data name="UploadNotificationSucceededMixed" xml:space="preserve">
+    <value>{0} documents uploaded</value>
+  </data>
+  <data name="UploadNotificationLatest" xml:space="preserve">
+    <value>Most recent: {0}</value>
+  </data>
   <data name="ManageProfiles" xml:space="preserve">
     <value>Manage profiles...</value>
   </data>

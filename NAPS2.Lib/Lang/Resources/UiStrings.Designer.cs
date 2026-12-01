@@ -4725,6 +4725,105 @@ namespace NAPS2.Lang.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Writing the file....
+        /// </summary>
+        internal static string DocumentActivityWriting {
+            get {
+                return ResourceManager.GetString("DocumentActivityWriting", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Uploading to SharePoint....
+        /// </summary>
+        internal static string DocumentActivitySharePoint {
+            get {
+                return ResourceManager.GetString("DocumentActivitySharePoint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Uploading to SAP ArchiveLink....
+        /// </summary>
+        internal static string DocumentActivitySap {
+            get {
+                return ResourceManager.GetString("DocumentActivitySap", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Document {0} of {1}: writing {2}....
+        /// </summary>
+        internal static string BatchWriting {
+            get {
+                return ResourceManager.GetString("BatchWriting", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Document {0} of {1}: uploading {2} to SharePoint....
+        /// </summary>
+        internal static string BatchSharePoint {
+            get {
+                return ResourceManager.GetString("BatchSharePoint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Document {0} of {1}: uploading {2} to SAP ArchiveLink....
+        /// </summary>
+        internal static string BatchSap {
+            get {
+                return ResourceManager.GetString("BatchSap", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Document {0} of {1}: working on {2}....
+        /// </summary>
+        internal static string BatchWorking {
+            get {
+                return ResourceManager.GetString("BatchWorking", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} PDF files saved..
+        /// </summary>
+        internal static string PdfsSavedCount {
+            get {
+                return ResourceManager.GetString("PdfsSavedCount", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} documents uploaded to {1}.
+        /// </summary>
+        internal static string UploadNotificationSucceededCount {
+            get {
+                return ResourceManager.GetString("UploadNotificationSucceededCount", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} documents uploaded.
+        /// </summary>
+        internal static string UploadNotificationSucceededMixed {
+            get {
+                return ResourceManager.GetString("UploadNotificationSucceededMixed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Most recent: {0}.
+        /// </summary>
+        internal static string UploadNotificationLatest {
+            get {
+                return ResourceManager.GetString("UploadNotificationLatest", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Document.
         /// </summary>
         internal static string ToolbarDocument {

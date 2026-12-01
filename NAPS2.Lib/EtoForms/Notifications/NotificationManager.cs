@@ -27,6 +27,33 @@ public class NotificationManager
         });
     }
 
+    /// <summary>
+    /// Shows a notification that stands for itself and for the one of its kind still on screen, which
+    /// it replaces. <paramref name="merge"/> is given that earlier notification, or null when there is
+    /// none, and returns the one to show.
+    /// </summary>
+    /// <remarks>
+    /// A batch files one document after the other, and a notification per document buried the window:
+    /// sixteen "PDF saved" cards are taller than the window, and the column they stand in shares its
+    /// row with the zoom buttons, which they pushed off the bottom edge. One card that counts says the
+    /// same thing. Done here rather than by the caller so that finding the earlier card and replacing
+    /// it happen in one step on the UI thread -- documents finish on background threads.
+    /// </remarks>
+    public void ShowMerged<T>(Func<T?, T> merge) where T : NotificationModel
+    {
+        Invoker.Current.Invoke(() =>
+        {
+            var existing = Notifications.OfType<T>().LastOrDefault();
+            var merged = merge(existing);
+            if (existing != null)
+            {
+                Notifications.Remove(existing);
+            }
+            Notifications.Add(merged);
+            Updated?.Invoke(this, EventArgs.Empty);
+        });
+    }
+
     public void Hide(NotificationModel notification)
     {
         Invoker.Current.Invoke(() =>

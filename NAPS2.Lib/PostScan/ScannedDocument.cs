@@ -36,6 +36,29 @@ public enum DocumentStatus
 }
 
 /// <summary>
+/// Which step a document that is being worked on is in at this moment.
+/// </summary>
+/// <remarks>
+/// <see cref="DocumentStatus.Working"/> used to be all there was, and "Working..." is what a hung
+/// upload looks like too. With a slow archive behind it, a document can sit in that state for minutes;
+/// which step it is in is the difference between "wait" and "something is wrong with the network".
+/// </remarks>
+public enum DocumentActivity
+{
+    /// <summary>Nothing is happening to it right now.</summary>
+    None,
+
+    /// <summary>The file is being written -- into the profile's folder, or staged for an upload.</summary>
+    Writing,
+
+    /// <summary>The file is on its way to SharePoint.</summary>
+    UploadingToSharePoint,
+
+    /// <summary>The file is on its way to SAP ArchiveLink, or SAP is archiving it.</summary>
+    UploadingToSap
+}
+
+/// <summary>
 /// One document produced by a scan: its pages, the barcodes found on them, the value it is filed under,
 /// and how far it has got. This lives from the moment the scan is split until the document has reached
 /// everywhere the profile sends it, which is what makes both correcting it and retrying it possible.
@@ -182,6 +205,13 @@ public sealed class ScannedDocument : IDisposable
     public DocumentBarcodeSource IdentifierSource { get; private set; } = DocumentBarcodeSource.Detected;
 
     public DocumentStatus Status { get; set; } = DocumentStatus.Pending;
+
+    /// <summary>
+    /// The step the document is in while it is <see cref="DocumentStatus.Working"/>. Display only:
+    /// nothing decides anything by it, which is why it is a second value rather than more members of
+    /// <see cref="DocumentStatus"/> that every guard would have to learn.
+    /// </summary>
+    public DocumentActivity Activity { get; set; }
 
     /// <summary>
     /// Why the document failed, or what it is currently doing. Shown in the document list.

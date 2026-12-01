@@ -404,6 +404,41 @@ public class DocumentPipelineUploadTests : ContextualTests
         Assert.False(File.Exists(firstStaged), "the staged copy under the old name should be gone");
     }
 
+    /// <summary>
+    /// After the last page left the scanner nothing used to say what the batch was doing. The document
+    /// list reads it off the queue, so the queue has to be told when a document starts being written
+    /// -- and the step has to be gone again once the document is through.
+    /// </summary>
+    [Fact]
+    public async Task TheListIsToldWhileADocumentIsBeingWritten()
+    {
+        _uploadService.UploadAsync(Arg.Any<ScannedDocument>()).Returns(true);
+        var seen = new List<string?>();
+        _queue.Changed += (_, _) => seen.Add(DocumentBatchStatus.Describe(_queue.Documents));
+
+        await Run(Profile("scan.pdf"));
+
+        Assert.Contains(string.Format(UiStrings.BatchWriting, 1, 1, "scan.pdf"), seen);
+        var document = Assert.Single(_queue.Documents);
+        Assert.Equal(DocumentActivity.None, document.Activity);
+        Assert.Null(DocumentBatchStatus.Describe(_queue.Documents));
+        // The last thing the list heard must not be a step still in progress.
+        Assert.Null(seen.Last());
+    }
+
+    [Fact]
+    public async Task ADocumentThatFailsToWriteIsNotLeftSayingItIsBeingWritten()
+    {
+        var blocked = Path.Combine(FolderPath, "sub");
+        File.WriteAllText(blocked, "not a folder");
+
+        await Run(Profile("scan.pdf", folder: blocked));
+
+        var document = Assert.Single(_queue.Documents);
+        Assert.Equal(DocumentStatus.Failed, document.Status);
+        Assert.Equal(DocumentActivity.None, document.Activity);
+    }
+
     private async Task Run(ScanProfile profile)
     {
         var scanned = CreateScannedImages(ImageResources.dog);

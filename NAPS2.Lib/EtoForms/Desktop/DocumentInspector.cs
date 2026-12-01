@@ -240,7 +240,13 @@ public class DocumentInspector
     public static string DescribeStatus(ScannedDocument document) => document.Status switch
     {
         DocumentStatus.NeedsIdentifier => UiStrings.DocumentStatusNeedsIdentifier,
-        DocumentStatus.Working => UiStrings.DocumentStatusWorking,
+        DocumentStatus.Working => document.Activity switch
+        {
+            DocumentActivity.Writing => UiStrings.DocumentActivityWriting,
+            DocumentActivity.UploadingToSharePoint => UiStrings.DocumentActivitySharePoint,
+            DocumentActivity.UploadingToSap => UiStrings.DocumentActivitySap,
+            _ => UiStrings.DocumentStatusWorking
+        },
         DocumentStatus.Failed => document.Message ?? UiStrings.DocumentStatusFailed,
         DocumentStatus.Done => document.CompletedTargets.Count > 0
             ? string.Format(UiStrings.DocumentStatusUploaded, string.Join(", ", document.CompletedTargets))

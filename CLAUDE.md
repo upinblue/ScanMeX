@@ -276,8 +276,9 @@ name carries the state, because a plain button has no checked state for a screen
 left out when an administrator has locked the setting. **`WinFormsDesktopForm` overrides
 `GetControlButtons`**, so a button added only to the base class's row never appears on Windows.
 
-Known and not fixed here: the corner buttons share a row with the notification column, so a batch that
-leaves more "PDF saved" notifications than fit the window's height pushes them off the bottom.
+The corner buttons share a row with the notification column, so notifications taller than the window
+push them off its bottom edge. A batch no longer does that -- see **What a batch says while it is
+filed** -- but a run of *failed* uploads still can: each of those keeps a card of its own.
 
 ### Pasting pages
 
@@ -459,8 +460,9 @@ up in the same console.
 - **Patch-T separator sheets are never part of the document.** They are reusable blank cards, so
   `KeepsSeparatorPage()` ignores `KeepSeparatorPage` for patch-T; the setting only means something for
   barcode separation, where the sheet carrying the order number is the document's own cover sheet.
-- Uploads use `ShowBackgroundProgress`, not `ShowProgress`: a batch produces one upload per document and
-  modal dialogs would block the window throughout.
+- Uploads **and the writes before them** use `ShowBackgroundProgress`, not `ShowProgress`: a batch
+  produces one of each per document and modal dialogs would block the window throughout. The write used
+  `ShowProgress`, which is modal until the operator has once chosen "run in background".
 - **Progress is reported through `InlineProgress<T>`, not `Progress<T>`.** An upload runs on a background
   thread with no synchronization context, so `Progress<T>` posts its callbacks to the thread pool: they
   can arrive out of order or after the upload has finished, which shows as a bar that jumps backwards or
@@ -780,6 +782,38 @@ has no preferred size for the layout engine to ask for.
   attached in an Autofac build callback and only when there is an Eto platform, so a control that touched
   it while a form's fields were initializing would make construction order load-bearing (and would throw
   outright in tests). A bar on a tinted surface is told what it sits on through `SurfaceColor`.
+
+### What a batch says while it is filed
+
+After the last page left the scanner nothing answered "what is it doing, and how much is left?". Each
+document had a progress notification of its own that came and went, the document list said "Working..."
+for whichever one it was -- which is also what a hung upload says -- and every finished document left a
+card behind.
+
+- **A document names the step it is in.** `ScannedDocument.Activity` (`Writing`,
+  `UploadingToSharePoint`, `UploadingToSap`) is set by `DocumentPipeline.EnsureFile` and
+  `DocumentUploadService`, and `DocumentInspector.DescribeStatus` reads it for the list, the inspector
+  and the canvas heading. **Display only**: nothing decides anything by it, which is why it is a second
+  value and not more members of `DocumentStatus` that every guard would have to learn.
+  `DocumentPipeline.Advance` clears it in its `finally`, so a failed write does not leave a document
+  claiming to be written.
+- **The upload service does not know the queue**, so it reports through
+  `DocumentUploadService.ActivityChanged`, which the pipeline points at `DocumentQueue.NotifyChanged`.
+- **One line over the document list says where the batch is**: "Document 4 of 16: uploading 4714.pdf to
+  SAP ArchiveLink..." (`DocumentBatchStatus.Describe`, pure). The position is the working document's
+  place in the queue. **A sentence, not a bar**: how long a document takes depends on its size and on
+  the archive behind it, so a bar over the number of documents would promise an even pace it cannot
+  keep; the step's own notification still shows the progress of the step. The line is given its text
+  before it is shown (an empty label has no height), and while the identifier box has focus only the
+  text follows -- showing or hiding the line is a layout pass.
+- **One card for a run of documents, not one each.** `NotificationManager.ShowMerged` replaces the card
+  of the same kind still on screen with one that counts: `PdfSavedNotification` ("16 PDF files saved.",
+  linking to the folder rather than to an arbitrary last file) and `UploadedNotification`, which stops
+  naming a target the moment the documents did not all go to the same one. Finding the earlier card and
+  replacing it happen in one step on the UI thread, because documents finish on background threads.
+  **Failures are never merged**: each is a document someone has to do something about.
+- Nothing here is announced to a screen reader per step. Sixteen announcements for sixteen documents is
+  noise; the arrival of a document and the outcome are what is announced.
 
 ### A share of the bar has to match a share of the time
 

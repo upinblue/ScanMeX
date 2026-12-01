@@ -35,6 +35,9 @@ public class DocumentPipeline
         _writer = writer;
         _uploadService = uploadService;
         _pageTracker = pageTracker;
+        // The upload service knows which target a document is on its way to, but not the queue the
+        // window listens to; this is how the document list hears that the step changed.
+        _uploadService.ActivityChanged = _ => _queue.NotifyChanged();
     }
 
     /// <summary>
@@ -289,6 +292,7 @@ public class DocumentPipeline
         }
         finally
         {
+            document.Activity = DocumentActivity.None;
             _queue.NotifyChanged();
         }
     }
@@ -336,9 +340,12 @@ public class DocumentPipeline
             }
         }
 
+        document.Activity = DocumentActivity.Writing;
+        _queue.NotifyChanged();
         var result = workflow.SaveLocally
             ? await _writer.WriteToProfileFolderAsync(document)
             : await _writer.WriteToStagingAsync(document);
+        document.Activity = DocumentActivity.None;
 
         if (!result.Success)
         {

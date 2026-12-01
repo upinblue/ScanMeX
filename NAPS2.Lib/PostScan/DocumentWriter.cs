@@ -149,7 +149,10 @@ public class DocumentWriter
             if (op.Start(path, placeholders, images, _config.Get(c => c.PdfSettings),
                     _config.DefaultOcrParams()))
             {
-                _operationProgress.ShowProgress(op);
+                // In the background, like the uploads: a batch writes one file per document, and
+                // ShowProgress opens a modal dialog for each of them until the operator has once
+                // chosen "run in background" -- a window that blocks and flickers forty times.
+                _operationProgress.ShowBackgroundProgress(op);
             }
             if (!await op.Success)
             {
@@ -164,7 +167,7 @@ public class DocumentWriter
         var imageOp = new SaveImagesOperation(_overwritePrompt, _imageContext);
         if (imageOp.Start(path, placeholders, images, _config.Get(c => c.ImageSettings)))
         {
-            _operationProgress.ShowProgress(imageOp);
+            _operationProgress.ShowBackgroundProgress(imageOp);
         }
         if (!await imageOp.Success)
         {

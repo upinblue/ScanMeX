@@ -103,6 +103,28 @@ public class DocumentUploadServiceTests : ContextualTests
         Assert.Equal(2, document.CompletedTargets.Count);
     }
 
+    /// <summary>
+    /// "Working..." used to be all a document said while it was being uploaded, which is also what a
+    /// hung upload says. The document names the target it is on its way to, announces each change, and
+    /// stops naming one when it is through -- whichever way it ended.
+    /// </summary>
+    [Fact]
+    public async Task ADocumentSaysWhichTargetItIsOnItsWayTo()
+    {
+        var service = CreateService(sharePointError: "403 Forbidden");
+        var document = CreateDocument(sharePoint: true, sap: true);
+        var announced = new List<DocumentActivity>();
+        service.ActivityChanged = x => announced.Add(x.Activity);
+
+        await service.UploadAsync(document);
+
+        Assert.Equal(
+            new[] { DocumentActivity.UploadingToSharePoint, DocumentActivity.UploadingToSap },
+            service.ActivityDuringAttempt);
+        Assert.Equal(service.ActivityDuringAttempt, announced);
+        Assert.Equal(DocumentActivity.None, document.Activity);
+    }
+
     private FakeUploadService CreateService(string? sharePointError = null, string? sapError = null) =>
         new(Naps2Config.Stub(), Substitute.For<OperationProgress>(), _notify, sharePointError, sapError);
 
@@ -148,15 +170,20 @@ public class DocumentUploadServiceTests : ContextualTests
 
         public IReadOnlyList<string> AttemptedTargets => _attempted;
 
+        /// <summary>What the document said it was doing while each target was being attempted.</summary>
+        public List<DocumentActivity> ActivityDuringAttempt { get; } = [];
+
         protected override Task<string?> UploadToSharePointAsync(ScannedDocument document)
         {
             _attempted.Add("SharePoint");
+            ActivityDuringAttempt.Add(document.Activity);
             return Task.FromResult(_sharePointError);
         }
 
         protected override Task<string?> UploadToSapAsync(ScannedDocument document)
         {
             _attempted.Add("SAP");
+            ActivityDuringAttempt.Add(document.Activity);
             return Task.FromResult(_sapError);
         }
     }

@@ -27,6 +27,18 @@ public class DocumentUploadService
     }
 
     /// <summary>
+    /// Called when a document moves on to its next target, so whoever shows the document can say which
+    /// one it is on its way to. Set by <see cref="DocumentPipeline"/>.
+    /// </summary>
+    public Action<ScannedDocument>? ActivityChanged { get; set; }
+
+    private void SetActivity(ScannedDocument document, DocumentActivity activity)
+    {
+        document.Activity = activity;
+        ActivityChanged?.Invoke(document);
+    }
+
+    /// <summary>
     /// Whether the profile sends documents anywhere at all.
     /// </summary>
     public static bool HasAnyTarget(ScanProfile? profile) =>
@@ -54,6 +66,7 @@ public class DocumentUploadService
         var reachedTargets = new List<string>();
         if (document.Profile.UploadsToSharePoint())
         {
+            SetActivity(document, DocumentActivity.UploadingToSharePoint);
             var error = await UploadToSharePointAsync(document);
             if (error != null)
             {
@@ -66,6 +79,7 @@ public class DocumentUploadService
         }
         if (document.Profile.UploadsToSap())
         {
+            SetActivity(document, DocumentActivity.UploadingToSap);
             var error = await UploadToSapAsync(document);
             if (error != null)
             {
@@ -76,6 +90,8 @@ public class DocumentUploadService
                 reachedTargets.Add(UiStrings.SapArchiveLink);
             }
         }
+
+        document.Activity = DocumentActivity.None;
 
         // Recorded whether or not everything worked: one target failing does not undo the other, and the
         // document list has to be able to say which half got through.

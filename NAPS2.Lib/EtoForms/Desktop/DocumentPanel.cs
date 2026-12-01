@@ -35,6 +35,9 @@ public class DocumentPanel : IDisposable
     private readonly DocumentInspector _inspector;
     // Wrapping, unlike C.Secondary: four counts joined with separators do not fit one line at panel width.
     private readonly Label _summary = C.Meta("");
+    // What the batch is doing right now; see DocumentBatchStatus. Hidden while nothing is being worked on.
+    private readonly Label _activity = new();
+    private readonly LayoutVisibility _activityVis = new(false);
     private readonly Button _removeFinished;
     private readonly LayoutVisibility _panelVis = new(true);
     private readonly LayoutVisibility _emptyVis = new(true);
@@ -168,6 +171,7 @@ public class DocumentPanel : IDisposable
         return L.Column(
             C.Section(UiStrings.DocumentPanelTitle),
             _summary.DynamicWrap(PANEL_WRAP_WIDTH),
+            L.Column(_activity.DynamicWrap(PANEL_WRAP_WIDTH)).Visible(_activityVis),
             L.Column(
                 C.Spacer(),
                 C.Secondary(UiStrings.DocumentPanelEmpty)
@@ -219,6 +223,9 @@ public class DocumentPanel : IDisposable
             // counts still move; the rows catch up when the operator leaves the field.
             _inspector.Refresh();
             _summary.Text = Summarize(documents);
+            // The sentence follows; whether the line is there at all waits for the box to lose focus,
+            // because showing or hiding it is a layout pass and a layout pass moves the caret.
+            _activity.Text = DocumentBatchStatus.Describe(documents) ?? _activity.Text;
             return;
         }
         _suppressSelectionEvent = true;
@@ -265,6 +272,14 @@ public class DocumentPanel : IDisposable
         _removeFinished.Text = string.Format(UiStrings.RemoveFinishedDocuments, finished);
         _removeFinishedVis.IsVisible = finished > 0;
         _summary.Text = Summarize(documents);
+        // The text goes in before the line is shown: a label that is empty when it is laid out has no
+        // height, and gets none from being given text afterwards.
+        var activity = DocumentBatchStatus.Describe(documents);
+        if (activity != null)
+        {
+            _activity.Text = activity;
+        }
+        _activityVis.IsVisible = activity != null;
         _layoutController?.Invalidate();
     }
 

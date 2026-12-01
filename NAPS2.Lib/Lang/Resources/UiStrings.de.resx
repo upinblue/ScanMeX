@@ -1597,6 +1597,39 @@
   <data name="PageNumbersHidden" xml:space="preserve">
     <value>Seitenzahlen anzeigen, aus</value>
   </data>
+  <data name="DocumentActivityWriting" xml:space="preserve">
+    <value>Datei wird geschrieben...</value>
+  </data>
+  <data name="DocumentActivitySharePoint" xml:space="preserve">
+    <value>Wird nach SharePoint hochgeladen...</value>
+  </data>
+  <data name="DocumentActivitySap" xml:space="preserve">
+    <value>Wird an SAP ArchiveLink übertragen...</value>
+  </data>
+  <data name="BatchWriting" xml:space="preserve">
+    <value>Dokument {0} von {1}: {2} wird geschrieben...</value>
+  </data>
+  <data name="BatchSharePoint" xml:space="preserve">
+    <value>Dokument {0} von {1}: {2} wird nach SharePoint hochgeladen...</value>
+  </data>
+  <data name="BatchSap" xml:space="preserve">
+    <value>Dokument {0} von {1}: {2} wird an SAP ArchiveLink übertragen...</value>
+  </data>
+  <data name="BatchWorking" xml:space="preserve">
+    <value>Dokument {0} von {1}: {2} wird verarbeitet...</value>
+  </data>
+  <data name="PdfsSavedCount" xml:space="preserve">
+    <value>{0} PDF-Dateien gespeichert.</value>
+  </data>
+  <data name="UploadNotificationSucceededCount" xml:space="preserve">
+    <value>{0} Dokumente nach {1} hochgeladen</value>
+  </data>
+  <data name="UploadNotificationSucceededMixed" xml:space="preserve">
+    <value>{0} Dokumente hochgeladen</value>
+  </data>
+  <data name="UploadNotificationLatest" xml:space="preserve">
+    <value>Zuletzt: {0}</value>
+  </data>
   <data name="ManageProfiles" xml:space="preserve">
     <value>Profile verwalten...</value>
   </data>
