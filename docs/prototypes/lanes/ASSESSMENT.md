@@ -7,19 +7,25 @@ ship as it stands.
 
 **Finish it, in two stages with a stop in between.** The view does what was asked for: at 200 pages the
 grid shows less than one document per screen and the lanes show three with their headings, and every
-interaction the grid has was brought across in one file of about 2,000 lines. The cost is permanent --
-a second canvas means everything comctl32 gave for free now has to be kept in step by hand -- and the
-largest open item is accessibility, which is the one Leonardo puts first. So: stage 1 is accessibility
-and tests (below), about a week and a half; if a Narrator session on the result is not acceptable, stop
-there and the grid loses nothing. Stage 2 is the remaining polish, about two more weeks.
+interaction the grid has was brought across. The cost is permanent -- a second canvas means everything
+comctl32 gave for free now has to be kept in step by hand.
 
-Estimate for the whole: **3 to 4 weeks** of one person, medium risk. The risk is not in any single item;
-it is in the two views drifting apart afterwards.
+**Stage 1, accessibility and tests, is done except for the two things only a person can do** (see
+"Stage 1" below): listening to it with Narrator, and looking at it in a Windows contrast theme. That is
+the stop: if the Narrator session is not acceptable, leave it here and the grid has lost nothing.
+Stage 2 is the remaining polish.
+
+Estimate for what is left: **about 2 weeks** of one person after the Narrator session, medium risk.
+The risk is not in any single item; it is in the two views drifting apart afterwards.
 
 ## What the prototype is
 
-- `NAPS2.Lib.WinForms/EtoForms/WinForms/WinFormsLanesView.cs` -- a second `IListView<T>`, a drawn
-  `Control` with one vertical scroll bar and a horizontal scroll position per lane.
+- `NAPS2.Lib/EtoForms/Widgets/LaneLayout.cs` -- where everything is and what a point means: lanes,
+  cells, hit testing, the drop position, the neighbour for Up and Down, scrolling. No WinForms in it.
+- `NAPS2.Lib.WinForms/EtoForms/WinForms/WinFormsLanesView.cs` -- the second `IListView<T>`: a drawn
+  `Control` with one vertical scroll bar, drawing and input.
+- `NAPS2.Lib.WinForms/EtoForms/WinForms/LanesAutomation.cs` -- what a screen reader sees: a UI
+  Automation provider for the canvas.
 - A toggle beside the page-number button (`DesktopForm.GetLanesButton`, `ToggleLanes`), stored as
   `ShowDocumentLanes` in `CommonConfig`, default off. `ListViewBehavior.Lanes` tells
   `WinFormsEtoPlatform.CreateListView` which control to build.
@@ -59,6 +65,65 @@ the selected pages, as if it had been a drag. The threshold for starting a drag 
 200 % scaling; it is now scaled, and three later runs with logging showed no stray drag. The cause is my
 reading, not a proven one.
 
+## Stage 1: accessibility and tests
+
+### What a screen reader gets
+
+The grid's native list view gives UI Automation list items for nothing; a drawn control gives one empty
+pane. The first attempt, an `AccessibleObject` tree, reached UI Automation only through the MSAA bridge:
+a flat list, three patterns. WinForms keeps the members that would make it more internal, so the canvas
+now answers `WM_GETOBJECT` itself with a provider written against the UI Automation interfaces
+(`LanesAutomation`, declared from the Windows SDK's `UIAutomationCore.h`).
+
+Read with a native UI Automation client -- the kind Narrator is -- on 50 pages in 6 documents:
+
+| | |
+| --- | --- |
+| Tree | List "Pages" > one group per document ("ORDER4701.pdf, 12 pages - Filed locally.", 1 of 6) > its pages as list items ("Page 2 of 12, ORDER4701.pdf", 2 of 12). Position and size of set are properties, not only words in the name. |
+| Canvas | `Selection` (multiple), `Scroll` (vertical). |
+| Document | `ExpandCollapse` where it can collapse, `Invoke` (select the document, as a click on the heading does), `Scroll` (its lane, sideways). |
+| Page | `SelectionItem` (select, add, remove), `Invoke` (open in the viewer), `ScrollItem`. Bounds, off-screen, keyboard focus. |
+| Each of those | Exercised through the pattern and read back: selecting, adding and removing, invoking a heading, collapsing and expanding, scrolling a lane to 100 %, bringing the last page of the last document into view, setting focus. |
+| Events | Focus changed and element selected arrive for a click and for an arrow key; structure changed arrives for collapse and expand. |
+| Hit testing | The element at a point on a page is that page. |
+| MSAA clients | Get a list too: the system wraps the provider. |
+| A page that leaves | An element kept by a client answers "no longer available" instead of turning into another page. Written that way; not exercised by the test client. |
+| Names | Localized (English and German) through `UiStrings`. The grid's items have no name at all. |
+
+### What is still open in it
+
+- **Narrator itself was not run.** Everything above was read by a program. Whether it *sounds* right --
+  what is announced on arrival, how much is read per arrow key, whether the document name on every page
+  is too much -- needs a person with headphones. This is the stop before stage 2.
+- **A Windows contrast theme was not looked at.** Switching it on is a system setting an agent may not
+  change. Every colour comes from `ColorScheme` and the focus rectangle is the system's, so it should
+  follow.
+- Collapsing raises a structure change, not an `ExpandCollapseState` property change. A client watching
+  only the property misses it.
+- A heading cannot take keyboard focus. Mod+PageUp/PageDown step between documents and the patterns
+  reach it, but Tab and the arrows do not stop on a heading.
+- The drawn lane scroll indicator is not an element. The lane's `Scroll` pattern covers it for assistive
+  technology; a sighted keyboard user scrolls a lane by moving through its pages.
+- The older managed UI Automation client (`System.Windows.Automation`) shows the canvas as a pane, and
+  tools built on it will too. That Narrator, NVDA and JAWS are not among them is my understanding, not
+  something tested here.
+
+### Tests
+
+`LaneLayoutTests`, 39 cases, on the class the view now asks for every position: which lane and page is
+under a point, **the drop position** (the same insert index meaning two different documents depending
+on the page under the pointer, headings, the space after a lane's last page, gaps, scrolled lanes, an
+empty canvas), Up and Down by what is on screen, bringing a page into view, scroll positions kept
+across a rebuild by document, and that only what is in view is reported as visible. `dotnet test
+NAPS2.Lib.Tests`: 478 passed, the 5 known failures, nothing new.
+
+After the view was rebuilt on that class, selection, rubber band, drag and drop in both directions,
+heading click and double click were run again on screen and gave the same results as before. The
+scroll timings below were taken before the rebuild and not repeated.
+
+What no test covers: the drawing, and the input handling in the control itself (which click does what
+to the selection). Those were checked on screen only.
+
 ## Scroll performance at 200 pages
 
 Debug build, 2500 x 1500 window at 200 % scaling (canvas 1422 x 1289 device pixels), thumbnail size
@@ -83,41 +148,11 @@ that, ten pages cost 16 ms a frame.
 Not measured: memory, and the cost while a scan arrives -- every appended page lays out all lanes again
 and empties the cache.
 
-## Accessibility
-
-The grid's native list view gives UI Automation list items for nothing. A drawn control gives one empty
-pane. What the prototype does about it, and what that bought:
-
-- An `AccessibleObject` tree (about 250 lines): the canvas as a list named "Pages", each heading as a
-  group ("ORDER4701.pdf, 12 pages - Filed locally."), each page as a list item ("Page 2 / 12,
-  ORDER4701.pdf") with its bounds, selected / focused / off-screen state, and select and open actions.
-- **Measured with a native UI Automation client, which is what Narrator is:** the list, 6 groups and 50
-  list items are there, through UI Automation's bridge over MSAA. Items offer `SelectionItem` and
-  `Invoke`; selecting one through UI Automation selects the page; keyboard focus is reported on the page.
-- The page names are an improvement on the grid, whose items have no name at all.
-
-The gap, plainly:
-
-- **Narrator itself was not run.** The tree was read by a program, not listened to.
-- Headings and pages are siblings in one flat list, not pages inside their document's group.
-- No `ExpandCollapse` pattern on a heading (the state is there, the pattern is not), no `ScrollItem`, no
-  position-in-set other than in the name, no `Scroll` pattern for a lane.
-- Change notifications are sent but nothing confirmed a screen reader receives them.
-- The lane scroll indicator is drawn, not a scroll bar: no keyboard access of its own and nothing in the
-  tree. Pages are reachable by arrow keys, which scroll the lane, so nothing is unreachable.
-- The older managed UI Automation client sees only a pane. Tools built on it will too.
-
-Closing that gap properly means a real UI Automation provider for the canvas instead of the MSAA bridge:
-WinForms keeps the members that would allow it internal, so it is `WM_GETOBJECT` and the provider
-interfaces by hand. My estimate is 4 to 6 days including a pass with Narrator, and it is the part most
-likely to overrun.
-
-## Missing for parity, and what else finishing takes
+## Stage 2: what finishing still takes
 
 | Item | Estimate |
 | --- | --- |
-| UI Automation provider, Narrator pass, contrast theme checked on screen | 4-6 d |
-| Layout, hit testing and drop position moved into a class without WinForms in it, with unit tests -- today none of this view is covered by a test | 2-3 d |
+| Whatever the Narrator session and the contrast theme turn up; the `ExpandCollapseState` event; headings in the keyboard order if wanted | 1-3 d |
 | Switching in place. The toggle rebuilds the window the way a language change does: it flickers and loses the scroll position | 1-2 d |
 | One copy of the heading and page drawing, shared with the grid, instead of two | 1-2 d |
 | The lane scroll indicator: decide between a real scroll bar per visible lane and the drawn one, and give it hover, a larger hit area, a hint that a lane continues | 1-2 d |
@@ -126,6 +161,7 @@ likely to overrun.
 | Right-to-left | 1-2 d |
 | An icon of its own (the button borrows the flip icon), the setting in the settings dialog, administrator lock, German checked by a reader | 1 d |
 | File drop, touchpad, touch, mixed scaling: test and fix | 1-2 d |
+| Remove the benchmark hook; a `CLAUDE.md` section for the lanes | 0.5 d |
 
 ## Things noticed that are not part of this
 

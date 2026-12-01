@@ -7,6 +7,7 @@ using Eto.WinForms.Forms.Menu;
 using NAPS2.EtoForms.Widgets;
 using NAPS2.WinForms;
 using ContextMenu = Eto.Forms.ContextMenu;
+using Lane = NAPS2.EtoForms.Widgets.LaneLayout.Lane;
 
 namespace NAPS2.EtoForms.WinForms;
 
@@ -18,12 +19,13 @@ namespace NAPS2.EtoForms.WinForms;
 /// <remarks>
 /// A canvas of its own rather than a mode of the list view, because a grouped comctl32 list view never
 /// scrolls horizontally: <c>Alignment = Left</c> only changes the fill order inside a group, and items
-/// past the right edge are cut off. Everything the native control gave for free is therefore done here
-/// by hand -- layout, hit testing, selection, keyboard, drag and drop, scrolling and accessibility --
-/// and each of those is a place where this view can drift from the grid. The heading and page drawing
-/// is a copy of the grid's, not shared with it, so that the grid stayed untouched while this was tried.
+/// past the right edge are cut off. Everything the native control gave for free is therefore done by
+/// hand, in three places: <see cref="LaneLayout"/> says where everything is and what a point means,
+/// <see cref="LanesAutomation"/> is what a screen reader sees, and this class draws and takes the
+/// input. The heading and page drawing is a copy of the grid's, not shared with it, so that the grid
+/// stayed untouched while this was tried.
 /// </remarks>
-public class WinFormsLanesView<T> : IListView<T> where T : notnull
+public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T : notnull
 {
     private const int PageNumberTextPadding = 6;
     private const int PageNumberSelectionPadding = 3;
@@ -35,14 +37,15 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
     private readonly VScrollBar _vbar;
     private readonly Eto.Forms.Control _etoControl;
     private readonly ListViewBehavior<T> _behavior;
+    private readonly LanesAutomation _automation;
     private readonly System.Windows.Forms.Timer _dragScrollTimer = new() { Interval = 30 };
 
     private readonly List<T> _items = [];
     private readonly List<Image> _images = [];
+    private readonly Dictionary<T, int> _indexOfItem = new();
+    private Size[] _pageSizes = [];
     private IReadOnlyList<ListViewSection> _sections = [];
-    private List<Lane> _lanes = [];
-    /// <summary>For each item, the lane it is in; rebuilt by <see cref="Relayout"/>.</summary>
-    private int[] _laneOfItem = [];
+    private LaneLayout _layout;
 
     private ListSelection<T> _selection = ListSelection.Empty<T>();
     private int _focusIndex = -1;
@@ -54,15 +57,8 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
     private float _dpiScale = 1f;
     private Func<Guid, (float ArriveBar, float Confirmation)>? _sectionMotion;
 
-    // Layout, in device pixels.
-    private int _scrollY;
-    private int _contentHeight;
-    private int _headerHeight;
-    private int _cellHeight;
+    // Measures that the drawing shares with the layout, in device pixels.
     private int _cellPad;
-    private int _stripHeight;
-    private int _laneGap;
-    private int _marginLeft;
     private int _imageBoxW;
     private int _imageBoxH;
     private int _labelHeight;
@@ -84,31 +80,17 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
     private bool _dropAfterItem;
     private Point _lastDragPoint;
 
-    private sealed class Lane
-    {
-        public ListViewSection? Section;
-        public int SectionIndex = -1;
-        public int Start;
-        public int Count;
-        /// <summary>Top of the lane in content coordinates.</summary>
-        public int Top;
-        /// <summary>Left edge of each cell relative to the lane's first cell; one more entry than cells.</summary>
-        public int[] X = [];
-        public int ScrollX;
-        public int ContentWidth => X[Count];
-        public string Key => Section?.DocumentId?.ToString() ?? "#" + Start;
-    }
-
     public WinFormsLanesView(ListViewBehavior<T> behavior)
     {
         _behavior = behavior;
+        _layout = LaneLayout.Build([], 0, _ => 1, new LaneLayout.Metrics(0, 1, 0, 0, 0));
+        _automation = new LanesAutomation(this);
         _canvas = new Canvas(this) { AllowDrop = behavior.AllowDragDrop, TabStop = true };
         _vbar = new VScrollBar { Dock = System.Windows.Forms.DockStyle.Right, Visible = false, TabStop = false };
         _vbar.ValueChanged += (_, _) =>
         {
-            if (_scrollY != _vbar.Value)
+            if (_layout.SetScrollY(_vbar.Value))
             {
-                _scrollY = _vbar.Value;
                 _canvas.Invalidate();
             }
         };
@@ -118,7 +100,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         EtoPlatform.Current.AttachDpiDependency(_etoControl, scale =>
         {
             _dpiScale = scale;
-            ClearIconCache();
+            _sectionIcons.Clear();
             Relayout();
         });
         StartBenchHook();
@@ -168,7 +150,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
             _selection = value ?? throw new ArgumentNullException(nameof(value));
             _canvas.Invalidate();
             SelectionChanged?.Invoke(this, EventArgs.Empty);
-            _canvas.NotifySelection(_focusIndex);
+            _automation.SelectionChanged();
         }
     }
 
@@ -177,11 +159,11 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
 
     public void InvalidateSections()
     {
-        foreach (var lane in VisibleLanes())
+        foreach (var lane in _layout.VisibleLanes())
         {
             if (lane.Section != null)
             {
-                _canvas.Invalidate(HeaderRect(lane));
+                _canvas.Invalidate(_layout.HeaderRect(lane).ToSD());
             }
         }
     }
@@ -258,24 +240,14 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         Relayout();
     }
 
-    public void ScrollTo(int index)
-    {
-        if (index < 0 || index >= _items.Count)
-        {
-            return;
-        }
-        EnsureVisible(index);
-    }
+    public void ScrollTo(int index) => EnsureVisible(index);
 
     private void ScrollToSelection()
     {
-        for (int i = 0; i < _items.Count; i++)
+        int first = FirstSelectedIndex();
+        if (first >= 0)
         {
-            if (_selection.Contains(_items[i]))
-            {
-                EnsureVisible(i);
-                return;
-            }
+            EnsureVisible(first);
         }
     }
 
@@ -329,28 +301,17 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
 
     private int Px(float epx) => (int) Math.Round(epx * _dpiScale);
 
-    private int ViewWidth => Math.Max(1, _canvas.ClientSize.Width - (_vbar.Visible ? _vbar.Width : 0));
-
-    private int ViewHeight => Math.Max(1, _canvas.ClientSize.Height);
-
-    private int HeaderHeightOf(Lane lane) => lane.Section != null ? _headerHeight : 0;
-
-    private int LaneHeight(Lane lane) => HeaderHeightOf(lane) + _cellHeight + _stripHeight;
-
-    private int MaxScrollX(Lane lane) => Math.Max(0, _marginLeft * 2 + lane.ContentWidth - ViewWidth);
-
     private string LabelFor(int index)
     {
-        var section = index < _laneOfItem.Length ? _lanes[_laneOfItem[index]].Section : null;
+        var section = index < _layout.ItemCount ? _layout.LaneOf(index).Section : null;
         return section?.CollapsedLabel ?? (section != null
             ? $"{index - section.StartIndex + 1} / {section.Count}"
             : $"{index + 1} / {_items.Count}");
     }
 
     /// <summary>The size a page is drawn at, by the same rules as the grid.</summary>
-    private Size PageSizeOf(int index)
+    private Size MeasurePage(Image image)
     {
-        var image = _images[index];
         if (_layoutPageNumbers)
         {
             float scale = Math.Min((float) _imageBoxW / image.Width,
@@ -379,265 +340,108 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
             ? TextRenderer.MeasureText("0 / 0", font).Height + Px(PageNumberTextPadding)
             : 0;
         _cellPad = Px(LeonardoTokens.Space.S);
-        _cellHeight = _imageBoxH + 2 * _cellPad;
-        _headerHeight = Math.Max(Px(LeonardoTokens.Size.Icon), font.Height) + 2 * Px(LeonardoTokens.Space.S);
-        _stripHeight = Px(LeonardoTokens.Space.S);
-        _laneGap = Px(LeonardoTokens.Space.S);
-        _marginLeft = Px(LeonardoTokens.Space.S);
+        var metrics = new LaneLayout.Metrics(
+            HeaderHeight: Math.Max(Px(LeonardoTokens.Size.Icon), font.Height) + 2 * Px(LeonardoTokens.Space.S),
+            CellHeight: _imageBoxH + 2 * _cellPad,
+            StripHeight: Px(LeonardoTokens.Space.S),
+            LaneGap: Px(LeonardoTokens.Space.S),
+            Margin: Px(LeonardoTokens.Space.S),
+            // Room to scroll the last lane clear of the buttons laid over the bottom of the canvas.
+            BottomMargin: Px(LeonardoTokens.Space.XL));
 
-        var oldScroll = new Dictionary<string, int>();
-        foreach (var lane in _lanes)
+        _pageSizes = _images.Select(MeasurePage).ToArray();
+        _indexOfItem.Clear();
+        for (int i = 0; i < _items.Count; i++)
         {
-            oldScroll[lane.Key] = lane.ScrollX;
+            _indexOfItem.TryAdd(_items[i], i);
         }
-
-        var lanes = new List<Lane>();
-        int next = 0;
-        void AddLane(ListViewSection? section, int sectionIndex, int start, int count)
-        {
-            lanes.Add(new Lane { Section = section, SectionIndex = sectionIndex, Start = start, Count = count });
-        }
-        foreach (var (section, i) in _sections.Select((s, i) => (s, i)).OrderBy(x => x.s.StartIndex))
-        {
-            if (section.StartIndex >= _items.Count || section.StartIndex < next)
-            {
-                continue;
-            }
-            if (section.StartIndex > next)
-            {
-                AddLane(null, -1, next, section.StartIndex - next);
-            }
-            int count = Math.Min(section.Count, _items.Count - section.StartIndex);
-            if (count < section.Count)
-            {
-                // The same guard, and the same sentence, as the grid's.
-                ScanConsole.App(
-                    $"The canvas holds {_items.Count} page(s) but was asked to head " +
-                    $"{section.StartIndex + section.Count} of them as '{section.Title}'.");
-            }
-            AddLane(section, i, section.StartIndex, count);
-            next = section.StartIndex + count;
-        }
-        if (next < _items.Count)
-        {
-            AddLane(null, -1, next, _items.Count - next);
-        }
-
-        _laneOfItem = new int[_items.Count];
+        // A page number must fit under the narrowest page.
         int minCell = _layoutPageNumbers ? _labelHeight * 3 : 0;
-        int y = _laneGap;
-        for (int l = 0; l < lanes.Count; l++)
+        _layout = LaneLayout.Build(_sections, _items.Count,
+            i => Math.Max(_pageSizes[i].Width, minCell) + 2 * _cellPad, metrics, _layout);
+        foreach (var section in _layout.Truncated)
         {
-            var lane = lanes[l];
-            lane.Top = y;
-            lane.X = new int[lane.Count + 1];
-            for (int k = 0; k < lane.Count; k++)
-            {
-                _laneOfItem[lane.Start + k] = l;
-                lane.X[k + 1] = lane.X[k] + Math.Max(PageSizeOf(lane.Start + k).Width, minCell) + 2 * _cellPad;
-            }
-            y += LaneHeight(lane) + _laneGap;
-        }
-        _lanes = lanes;
-        // Room to scroll the last lane clear of the buttons laid over the bottom of the canvas.
-        _contentHeight = y + Px(LeonardoTokens.Space.XL);
-        foreach (var lane in _lanes)
-        {
-            lane.ScrollX = oldScroll.GetValueOrDefault(lane.Key);
+            // The same guard, and the same sentence, as the grid's.
+            ScanConsole.App(
+                $"The canvas holds {_items.Count} page(s) but was asked to head " +
+                $"{section.StartIndex + section.Count} of them as '{section.Title}'.");
         }
         _focusIndex = Math.Min(_focusIndex, _items.Count - 1);
         _anchorIndex = Math.Min(_anchorIndex, _items.Count - 1);
-        _canvas.ResetAccessibleChildren();
-        ClampScroll();
+        UpdateViewport();
         _canvas.Invalidate();
+        _automation.StructureChanged();
     }
 
-    private void ClampScroll()
+    /// <summary>Tells the layout how much room there is, which decides whether the scroll bar shows.</summary>
+    private void UpdateViewport()
     {
-        bool needBar = _contentHeight > ViewHeight;
+        var client = _canvas.ClientSize;
+        bool needBar = _layout.ContentHeight > client.Height;
         if (_vbar.Visible != needBar)
         {
             _vbar.Visible = needBar;
         }
-        int maxY = Math.Max(0, _contentHeight - ViewHeight);
-        _scrollY = Math.Clamp(_scrollY, 0, maxY);
-        if (needBar)
-        {
-            _vbar.Minimum = 0;
-            _vbar.Maximum = Math.Max(0, _contentHeight - 1);
-            _vbar.LargeChange = ViewHeight;
-            _vbar.SmallChange = Math.Max(1, (_cellHeight + _headerHeight) / 4);
-            if (_vbar.Value != _scrollY)
-            {
-                _vbar.Value = _scrollY;
-            }
-        }
-        foreach (var lane in _lanes)
-        {
-            lane.ScrollX = Math.Clamp(lane.ScrollX, 0, MaxScrollX(lane));
-        }
+        _layout.SetViewport(client.Width - (needBar ? _vbar.Width : 0), client.Height);
+        SyncScrollBar();
     }
 
-    private void SetScrollY(int value)
+    private void SyncScrollBar()
     {
-        value = Math.Clamp(value, 0, Math.Max(0, _contentHeight - ViewHeight));
-        if (value == _scrollY)
+        if (!_vbar.Visible)
         {
             return;
         }
-        _scrollY = value;
-        if (_vbar.Visible)
+        _vbar.Minimum = 0;
+        _vbar.Maximum = Math.Max(0, _layout.ContentHeight - 1);
+        _vbar.LargeChange = _layout.ViewHeight;
+        _vbar.SmallChange = Math.Max(1, _layout.ViewHeight / 12);
+        if (_vbar.Value != _layout.ScrollY)
         {
-            _vbar.Value = value;
-        }
-        _canvas.Invalidate();
-    }
-
-    private void SetScrollX(Lane lane, int value)
-    {
-        value = Math.Clamp(value, 0, MaxScrollX(lane));
-        if (value == lane.ScrollX)
-        {
-            return;
-        }
-        lane.ScrollX = value;
-        _canvas.Invalidate(new Rectangle(0, lane.Top - _scrollY, _canvas.ClientSize.Width, LaneHeight(lane)));
-    }
-
-    private IEnumerable<Lane> VisibleLanes()
-    {
-        int height = ViewHeight;
-        foreach (var lane in _lanes)
-        {
-            int top = lane.Top - _scrollY;
-            if (top > height)
-            {
-                yield break;
-            }
-            if (top + LaneHeight(lane) >= 0)
-            {
-                yield return lane;
-            }
+            _vbar.Value = _layout.ScrollY;
         }
     }
 
-    private Rectangle HeaderRect(Lane lane) =>
-        new(0, lane.Top - _scrollY, ViewWidth, HeaderHeightOf(lane));
-
-    private Rectangle RowRect(Lane lane) =>
-        new(0, lane.Top - _scrollY + HeaderHeightOf(lane), ViewWidth, _cellHeight);
-
-    private Rectangle StripRect(Lane lane) =>
-        new(0, lane.Top - _scrollY + HeaderHeightOf(lane) + _cellHeight, ViewWidth, _stripHeight);
-
-    /// <summary>The cell of an item in client coordinates; it may lie outside the window.</summary>
-    private Rectangle CellRect(int index)
+    private void ScrollYTo(int value)
     {
-        var lane = _lanes[_laneOfItem[index]];
-        int k = index - lane.Start;
-        return new Rectangle(_marginLeft + lane.X[k] - lane.ScrollX, lane.Top - _scrollY + HeaderHeightOf(lane),
-            lane.X[k + 1] - lane.X[k], _cellHeight);
+        if (_layout.SetScrollY(value))
+        {
+            SyncScrollBar();
+            _canvas.Invalidate();
+        }
     }
 
-    private Rectangle? ThumbRect(Lane lane)
+    private void ScrollXTo(Lane lane, int value)
     {
-        int max = MaxScrollX(lane);
-        if (max <= 0)
+        if (_layout.SetScrollX(lane, value))
         {
-            return null;
+            var rect = _layout.LaneRect(lane).ToSD();
+            _canvas.Invalidate(new Rectangle(0, rect.Top, _canvas.ClientSize.Width, rect.Height));
         }
-        var strip = StripRect(lane);
-        int total = max + ViewWidth;
-        int width = Math.Max(Px(24), (int) ((long) strip.Width * ViewWidth / total));
-        int x = (int) ((long) (strip.Width - width) * lane.ScrollX / max);
-        int thickness = Math.Max(2, Px(3));
-        return new Rectangle(x, strip.Top + (strip.Height - thickness) / 2, width, thickness);
-    }
-
-    private Lane? LaneAtY(int clientY, bool clamp)
-    {
-        if (_lanes.Count == 0)
-        {
-            return null;
-        }
-        int y = clientY + _scrollY;
-        for (int i = 0; i < _lanes.Count; i++)
-        {
-            var lane = _lanes[i];
-            int bottom = lane.Top + LaneHeight(lane) + (clamp ? _laneGap : 0);
-            if (y < lane.Top)
-            {
-                return clamp ? lane : null;
-            }
-            if (y < bottom)
-            {
-                return lane;
-            }
-        }
-        return clamp ? _lanes[^1] : null;
-    }
-
-    /// <summary>The first cell of a lane whose right edge is at or past the given client x, or -1.</summary>
-    private static int CellAtOrAfter(Lane lane, int laneX)
-    {
-        int lo = 0, hi = lane.Count;
-        while (lo < hi)
-        {
-            int mid = (lo + hi) / 2;
-            if (lane.X[mid + 1] > laneX)
-            {
-                hi = mid;
-            }
-            else
-            {
-                lo = mid + 1;
-            }
-        }
-        return lo < lane.Count ? lo : -1;
-    }
-
-    private int ItemAt(Point p)
-    {
-        var lane = LaneAtY(p.Y, false);
-        if (lane == null || !RowRect(lane).Contains(p))
-        {
-            return -1;
-        }
-        int laneX = p.X - _marginLeft + lane.ScrollX;
-        if (laneX < 0)
-        {
-            return -1;
-        }
-        int k = CellAtOrAfter(lane, laneX);
-        return k < 0 ? -1 : lane.Start + k;
     }
 
     private void EnsureVisible(int index)
     {
-        if (index < 0 || index >= _laneOfItem.Length)
+        if (_layout.EnsureVisible(index))
         {
-            return;
+            SyncScrollBar();
+            _canvas.Invalidate();
         }
-        var lane = _lanes[_laneOfItem[index]];
-        int height = LaneHeight(lane);
-        if (lane.Top - _laneGap < _scrollY)
+    }
+
+    private Rectangle? ThumbRect(Lane lane)
+    {
+        int max = _layout.MaxScrollX(lane);
+        if (max <= 0)
         {
-            SetScrollY(lane.Top - _laneGap);
+            return null;
         }
-        else if (lane.Top + height > _scrollY + ViewHeight)
-        {
-            SetScrollY(lane.Top + height - ViewHeight);
-        }
-        int k = index - lane.Start;
-        int left = _marginLeft + lane.X[k], right = _marginLeft + lane.X[k + 1];
-        if (left - _marginLeft < lane.ScrollX)
-        {
-            SetScrollX(lane, left - _marginLeft);
-        }
-        else if (right + _marginLeft > lane.ScrollX + ViewWidth)
-        {
-            SetScrollX(lane, right + _marginLeft - ViewWidth);
-        }
+        var strip = _layout.StripRect(lane).ToSD();
+        int total = max + _layout.ViewWidth;
+        int width = Math.Max(Px(24), (int) ((long) strip.Width * _layout.ViewWidth / total));
+        int x = (int) ((long) (strip.Width - width) * lane.ScrollX / max);
+        int thickness = Math.Max(2, Px(3));
+        return new Rectangle(x, strip.Top + (strip.Height - thickness) / 2, width, thickness);
     }
 
     // ---------- drawing ----------
@@ -664,28 +468,24 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         using var titleFont = new Font(_canvas.Font, FontStyle.Bold);
         using var borderPen = new Pen(scheme.PageBorderColor.ToSD(), 1);
         using var textBrush = new SolidBrush(scheme.ForegroundColor.ToSD());
-        foreach (var lane in VisibleLanes())
+        foreach (var lane in _layout.VisibleLanes())
         {
-            if (lane.Section != null && e.ClipRectangle.IntersectsWith(HeaderRect(lane)))
+            if (lane.Section != null && e.ClipRectangle.IntersectsWith(_layout.HeaderRect(lane).ToSD()))
             {
                 DrawHeader(g, lane, titleFont);
             }
-            var row = RowRect(lane);
+            var row = _layout.RowRect(lane).ToSD();
             if (!e.ClipRectangle.IntersectsWith(row))
             {
                 continue;
             }
             var state = g.Save();
             g.SetClip(row, CombineMode.Intersect);
-            int first = Math.Max(0, CellAtOrAfter(lane, lane.ScrollX - _marginLeft));
-            for (int k = first; k < lane.Count; k++)
+            var (first, end) = _layout.VisibleCells(lane);
+            for (int k = first; k < end; k++)
             {
-                var cell = CellRect(lane.Start + k);
-                if (cell.Left > row.Right)
-                {
-                    break;
-                }
-                DrawItem(g, lane, lane.Start + k, cell, borderPen, textBrush);
+                int index = lane.Start + k;
+                DrawItem(g, lane, index, _layout.CellRect(index).ToSD(), borderPen, textBrush);
                 _lastPaintedItems++;
             }
             g.Restore(state);
@@ -705,7 +505,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
 
     private void DrawItem(Graphics g, Lane lane, int index, Rectangle cell, Pen borderPen, Brush textBrush)
     {
-        var size = PageSizeOf(index);
+        var size = _pageSizes[index];
         bool selected = _selection.Contains(_items[index]);
         int sp = Px(PageNumberSelectionPadding);
         int x = cell.Left + (cell.Width - size.Width) / 2;
@@ -808,7 +608,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
     {
         var scheme = _behavior.ColorScheme;
         var section = lane.Section!;
-        var rect = HeaderRect(lane);
+        var rect = _layout.HeaderRect(lane).ToSD();
         var oldSmoothing = g.SmoothingMode;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int pad = Px(LeonardoTokens.Space.S);
@@ -878,15 +678,13 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         return image;
     }
 
-    private void ClearIconCache() => _sectionIcons.Clear();
-
     private void DrawDropIndicator(Graphics g)
     {
-        if (_dropIndex < 0 || _dropIndex >= _items.Count)
+        if (_dropIndex < 0 || _dropIndex >= _layout.ItemCount)
         {
             return;
         }
-        var cell = CellRect(_dropIndex);
+        var cell = _layout.CellRect(_dropIndex).ToSD();
         int width = Math.Max(2, Px(3));
         int inset = Px(8);
         var bar = new Rectangle(_dropAfterItem ? cell.Right - width : cell.Left, cell.Top + inset, width,
@@ -907,7 +705,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         {
             return null;
         }
-        int y1 = start.Y - _scrollY, y2 = _bandEnd.Y - _scrollY;
+        int y1 = start.Y - _layout.ScrollY, y2 = _bandEnd.Y - _layout.ScrollY;
         return Rectangle.FromLTRB(Math.Min(start.X, _bandEnd.X), Math.Min(y1, y2), Math.Max(start.X, _bandEnd.X),
             Math.Max(y1, y2));
     }
@@ -983,6 +781,9 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         SelectIndices(Enumerable.Range(lo, hi - lo + 1));
     }
 
+    private void ToggleSelected(int index) =>
+        SelectIndices(Enumerable.Range(0, _items.Count).Where(i => IsSelected(i) != (i == index)).ToList());
+
     private void SetFocusIndex(int index)
     {
         if (_focusIndex == index)
@@ -991,7 +792,19 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         }
         _focusIndex = index;
         _canvas.Invalidate();
-        _canvas.NotifyFocus(index);
+        _automation.FocusChanged(index);
+    }
+
+    private int FirstSelectedIndex()
+    {
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (IsSelected(i))
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private void MouseDown(MouseEventArgs e)
@@ -999,10 +812,10 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         _canvas.Focus();
         _focusCues = false;
         var p = e.Location;
-        var lane = LaneAtY(p.Y, false);
-        if (lane != null && e.Button == MouseButtons.Left && StripRect(lane).Contains(p) && MaxScrollX(lane) > 0)
+        var lane = _layout.LaneAt(p.Y, false);
+        if (lane != null && e.Button == MouseButtons.Left && _layout.StripRect(lane).ToSD().Contains(p) &&
+            ThumbRect(lane) is { } thumb)
         {
-            var thumb = ThumbRect(lane)!.Value;
             if (p.X >= thumb.Left && p.X <= thumb.Right)
             {
                 _thumbDragLane = lane;
@@ -1011,24 +824,24 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
             }
             else
             {
-                SetScrollX(lane, lane.ScrollX + (p.X < thumb.Left ? -1 : 1) * ViewWidth * 3 / 4);
+                ScrollXTo(lane, lane.ScrollX + (p.X < thumb.Left ? -1 : 1) * _layout.ViewWidth * 3 / 4);
             }
             return;
         }
-        if (lane?.Section != null && HeaderRect(lane).Contains(p))
+        if (_layout.HeaderAt(p.X, p.Y) is { } heading)
         {
-            var mark = CollapseMarkFor(HeaderRect(lane));
-            if (lane.Section.CanCollapse && p.X <= mark.Right + Px(LeonardoTokens.Space.XS))
+            var mark = CollapseMarkFor(_layout.HeaderRect(heading).ToSD());
+            if (heading.Section!.CanCollapse && p.X <= mark.Right + Px(LeonardoTokens.Space.XS))
             {
-                SectionToggled?.Invoke(this, lane.SectionIndex);
+                SectionToggled?.Invoke(this, heading.SectionIndex);
             }
             else
             {
-                SectionClicked?.Invoke(this, lane.SectionIndex);
+                SectionClicked?.Invoke(this, heading.SectionIndex);
             }
             return;
         }
-        int item = ItemAt(p);
+        int item = _layout.ItemAt(p.X, p.Y);
         bool ctrl = (System.Windows.Forms.Control.ModifierKeys & Keys.Control) != 0 && _behavior.MultiSelect;
         bool shift = (System.Windows.Forms.Control.ModifierKeys & Keys.Shift) != 0 && _behavior.MultiSelect;
         if (e.Button == MouseButtons.Right)
@@ -1058,7 +871,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
             if (_behavior.MultiSelect)
             {
                 _bandBase = ctrl ? _selection : ListSelection.Empty<T>();
-                _bandStart = new Point(p.X, p.Y + _scrollY);
+                _bandStart = new Point(p.X, p.Y + _layout.ScrollY);
                 _bandEnd = _bandStart.Value;
             }
             if (!ctrl)
@@ -1070,8 +883,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         _mouseDownItem = item;
         if (ctrl)
         {
-            var indices = Enumerable.Range(0, _items.Count).Where(i => IsSelected(i) != (i == item));
-            SelectIndices(indices.ToList());
+            ToggleSelected(item);
             _anchorIndex = item;
         }
         else if (shift)
@@ -1096,38 +908,37 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
     {
         if (_thumbDragLane is { } dragLane)
         {
-            int max = MaxScrollX(dragLane);
-            int track = ViewWidth - (ThumbRect(dragLane)?.Width ?? 0);
+            int max = _layout.MaxScrollX(dragLane);
+            int track = _layout.ViewWidth - (ThumbRect(dragLane)?.Width ?? 0);
             if (track > 0)
             {
-                SetScrollX(dragLane, _thumbDragStartScroll + (int) ((long) (e.X - _thumbDragStartX) * max / track));
+                ScrollXTo(dragLane, _thumbDragStartScroll + (int) ((long) (e.X - _thumbDragStartX) * max / track));
             }
             return;
         }
         if (_bandStart != null)
         {
-            var before = BandRect();
-            _bandEnd = new Point(e.X, e.Y + _scrollY);
+            _bandEnd = new Point(e.X, e.Y + _layout.ScrollY);
             var band = BandRect()!.Value;
-            var hit = new List<int>();
-            foreach (var lane in VisibleLanes())
+            var hit = new List<T>();
+            foreach (var lane in _layout.VisibleLanes())
             {
-                if (!RowRect(lane).IntersectsWith(band))
+                if (!_layout.RowRect(lane).ToSD().IntersectsWith(band))
                 {
                     continue;
                 }
-                for (int k = 0; k < lane.Count; k++)
+                var (first, end) = _layout.VisibleCells(lane);
+                for (int k = first; k < end; k++)
                 {
-                    var cell = CellRect(lane.Start + k);
+                    var cell = _layout.CellRect(lane.Start + k).ToSD();
                     cell.Inflate(-_cellPad, -_cellPad);
                     if (cell.IntersectsWith(band))
                     {
-                        hit.Add(lane.Start + k);
+                        hit.Add(_items[lane.Start + k]);
                     }
                 }
             }
-            var items = hit.Select(i => _items[i]).ToList();
-            Selection = ListSelection.From(_bandBase!.Where(x => !items.Contains(x)).Concat(items));
+            Selection = ListSelection.From(_bandBase!.Where(x => !hit.Contains(x)).Concat(hit));
             _canvas.Invalidate();
             return;
         }
@@ -1152,7 +963,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         }
         if (_behavior.UseHandCursor)
         {
-            _canvas.Cursor = ItemAt(e.Location) == -1 ? Cursors.Default : Cursors.Hand;
+            _canvas.Cursor = _layout.ItemAt(e.X, e.Y) == -1 ? Cursors.Default : Cursors.Hand;
         }
     }
 
@@ -1175,7 +986,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
 
     private void MouseDoubleClick(MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Left && ItemAt(e.Location) != -1)
+        if (e.Button == MouseButtons.Left && _layout.ItemAt(e.X, e.Y) != -1)
         {
             ItemClicked?.Invoke(this, EventArgs.Empty);
         }
@@ -1187,18 +998,18 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         {
             return; // Ctrl+wheel is the window's zoom.
         }
-        int step = Math.Max(1, (_cellHeight + _headerHeight) / 3);
+        int step = Math.Max(1, _layout.ViewHeight / 8);
         if (horizontal || (System.Windows.Forms.Control.ModifierKeys & Keys.Shift) != 0)
         {
-            if (LaneAtY(e.Y, true) is { } lane)
+            if (_layout.LaneAt(e.Y, true) is { } lane)
             {
                 // A horizontal wheel reports right as positive; Shift+wheel reports down as negative.
-                SetScrollX(lane, lane.ScrollX + (horizontal ? e.Delta : -e.Delta) * step / 120);
+                ScrollXTo(lane, lane.ScrollX + (horizontal ? e.Delta : -e.Delta) * step / 120);
             }
         }
         else
         {
-            SetScrollY(_scrollY - e.Delta * step / 120);
+            ScrollYTo(_layout.ScrollY - e.Delta * step / 120);
         }
     }
 
@@ -1219,15 +1030,16 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
                 target = focus < 0 ? 0 : Math.Min(_items.Count - 1, focus + 1);
                 break;
             case Keys.Up:
-                target = focus < 0 ? 0 : InNeighbourLane(focus, -1);
+                target = focus < 0 ? 0 : _layout.Neighbour(focus, -1);
                 break;
             case Keys.Down:
-                target = focus < 0 ? 0 : InNeighbourLane(focus, 1);
+                target = focus < 0 ? 0 : _layout.Neighbour(focus, 1);
                 break;
             case Keys.PageUp:
+                target = focus < 0 ? 0 : _layout.Neighbour(focus, -_layout.LanesPerPage);
+                break;
             case Keys.PageDown:
-                int lanes = Math.Max(1, ViewHeight / Math.Max(1, _cellHeight + _headerHeight + _stripHeight + _laneGap));
-                target = focus < 0 ? 0 : InNeighbourLane(focus, e.KeyCode == Keys.PageUp ? -lanes : lanes);
+                target = focus < 0 ? 0 : _layout.Neighbour(focus, _layout.LanesPerPage);
                 break;
             case Keys.Home:
                 target = 0;
@@ -1236,7 +1048,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
                 target = _items.Count - 1;
                 break;
             case Keys.Space when e.Control && focus >= 0:
-                SelectIndices(Enumerable.Range(0, _items.Count).Where(i => IsSelected(i) != (i == focus)).ToList());
+                ToggleSelected(focus);
                 e.Handled = true;
                 return;
             case Keys.Enter when _selection.Count > 0:
@@ -1264,32 +1076,6 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         SetFocusIndex(target);
         EnsureVisible(target);
         _canvas.Invalidate();
-    }
-
-    private int FirstSelectedIndex()
-    {
-        for (int i = 0; i < _items.Count; i++)
-        {
-            if (IsSelected(i))
-            {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    /// <summary>The page in the lane <paramref name="delta"/> rows away that sits closest under this one.</summary>
-    private int InNeighbourLane(int index, int delta)
-    {
-        int laneIndex = Math.Clamp(_laneOfItem[index] + delta, 0, _lanes.Count - 1);
-        if (laneIndex == _laneOfItem[index])
-        {
-            return index;
-        }
-        var cell = CellRect(index);
-        var lane = _lanes[laneIndex];
-        int k = CellAtOrAfter(lane, cell.Left + cell.Width / 2 - _marginLeft + lane.ScrollX);
-        return lane.Start + (k < 0 ? lane.Count - 1 : k);
     }
 
     // ---------- drag and drop ----------
@@ -1323,14 +1109,15 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         }
         if (e.Effect == DragDropEffects.Move && _items.Count > 0)
         {
-            var (_, anchor, after) = GetDragPosition(_lastDragPoint);
+            var (_, anchor, after) = _layout.DropPosition(_lastDragPoint.X, _lastDragPoint.Y);
             SetDropIndicator(anchor, after);
         }
     }
 
     private void DragDrop(DragEventArgs e)
     {
-        var (index, anchor, _) = GetDragPosition(_canvas.PointToClient(new Point(e.X, e.Y)));
+        var p = _canvas.PointToClient(new Point(e.X, e.Y));
+        var (index, anchor, _) = _layout.DropPosition(p.X, p.Y);
         StopDrag();
         if (index == -1)
         {
@@ -1393,93 +1180,210 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         var p = _lastDragPoint;
         if (p.Y < edge)
         {
-            SetScrollY(_scrollY - speed);
+            ScrollYTo(_layout.ScrollY - speed);
         }
-        else if (p.Y > ViewHeight - edge)
+        else if (p.Y > _layout.ViewHeight - edge)
         {
-            SetScrollY(_scrollY + speed);
+            ScrollYTo(_layout.ScrollY + speed);
         }
-        if (LaneAtY(p.Y, false) is { } lane)
+        if (_layout.LaneAt(p.Y, false) is { } lane)
         {
             if (p.X < edge)
             {
-                SetScrollX(lane, lane.ScrollX - speed);
+                ScrollXTo(lane, lane.ScrollX - speed);
             }
-            else if (p.X > ViewWidth - edge)
+            else if (p.X > _layout.ViewWidth - edge)
             {
-                SetScrollX(lane, lane.ScrollX + speed);
+                ScrollXTo(lane, lane.ScrollX + speed);
             }
         }
         if (_dropIndex != -1)
         {
-            var (_, anchor, after) = GetDragPosition(p);
+            var (_, anchor, after) = _layout.DropPosition(p.X, p.Y);
             SetDropIndicator(anchor, after);
         }
     }
 
-    /// <summary>
-    /// Where a drop would land, in the terms <c>WinFormsListView.GetDragPosition</c> reports it: the
-    /// index it inserts at, the item the pointer is over, and which side of it.
-    /// </summary>
-    private (int Index, int Anchor, bool After) GetDragPosition(Point p)
+    // ---------- what a screen reader is told ----------
+
+    bool ILanesAutomationHost.HasWindow => _canvas is { IsHandleCreated: true, IsDisposed: false };
+
+    IntPtr ILanesAutomationHost.WindowHandle => _canvas.Handle;
+
+    string ILanesAutomationHost.CanvasName => UiStrings.LanesCanvasName;
+
+    bool ILanesAutomationHost.HasKeyboardFocus => _canvas.Focused;
+
+    bool ILanesAutomationHost.MultiSelect => _behavior.MultiSelect;
+
+    Rectangle ILanesAutomationHost.ScreenBounds => _canvas.RectangleToScreen(_canvas.ClientRectangle);
+
+    int ILanesAutomationHost.LaneCount => _layout.Lanes.Count;
+
+    object ILanesAutomationHost.LaneKey(int lane) => _layout.Lanes[lane].Key;
+
+    int ILanesAutomationHost.LaneOfKey(object key)
     {
-        if (_items.Count == 0)
+        foreach (var lane in _layout.Lanes)
         {
-            return (0, -1, false);
+            if (lane.Key.Equals(key))
+            {
+                return lane.Index;
+            }
         }
-        var lane = LaneAtY(p.Y, true);
-        if (lane == null)
-        {
-            return (-1, -1, false);
-        }
-        if (lane.Section != null && p.Y < HeaderRect(lane).Bottom && p.Y >= HeaderRect(lane).Top)
-        {
-            // A heading means the front of its document.
-            return (lane.Start, lane.Start, false);
-        }
-        int laneX = p.X - _marginLeft + lane.ScrollX;
-        int k = CellAtOrAfter(lane, laneX);
-        if (k < 0)
-        {
-            k = lane.Count - 1;
-        }
-        bool after = laneX > (lane.X[k] + lane.X[k + 1]) / 2;
-        int index = lane.Start + k;
-        return (after ? index + 1 : index, index, after);
+        return -1;
     }
 
-    // ---------- accessibility ----------
+    string ILanesAutomationHost.LaneName(int lane)
+    {
+        var section = _layout.Lanes[lane].Section;
+        return section == null
+            ? UiStrings.LanesUnassignedPages
+            : string.IsNullOrEmpty(section.Meta) ? section.Title : $"{section.Title}, {section.Meta}";
+    }
+
+    Rectangle ILanesAutomationHost.LaneScreenBounds(int lane) =>
+        _canvas.RectangleToScreen(_layout.LaneRect(_layout.Lanes[lane]).ToSD());
+
+    bool ILanesAutomationHost.LaneHasHeading(int lane) => _layout.Lanes[lane].Section != null;
+
+    bool ILanesAutomationHost.LaneCanCollapse(int lane) => _layout.Lanes[lane].Section is { CanCollapse: true };
+
+    bool ILanesAutomationHost.LaneCollapsed(int lane) => _layout.Lanes[lane].Section is { Collapsed: true };
+
+    int ILanesAutomationHost.LaneStart(int lane) => _layout.Lanes[lane].Start;
+
+    int ILanesAutomationHost.LaneItemCount(int lane) => _layout.Lanes[lane].Count;
+
+    double ILanesAutomationHost.LaneScrollPercent(int lane)
+    {
+        int max = _layout.MaxScrollX(_layout.Lanes[lane]);
+        return max <= 0 ? -1 : 100.0 * _layout.Lanes[lane].ScrollX / max;
+    }
+
+    double ILanesAutomationHost.LaneViewPercent(int lane) =>
+        100.0 * _layout.ViewWidth / (_layout.ViewWidth + _layout.MaxScrollX(_layout.Lanes[lane]));
+
+    void ILanesAutomationHost.SetLaneScrollPercent(int lane, double percent) =>
+        ScrollXTo(_layout.Lanes[lane], (int) Math.Round(_layout.MaxScrollX(_layout.Lanes[lane]) * percent / 100));
+
+    void ILanesAutomationHost.ToggleLane(int lane)
+    {
+        if (_layout.Lanes[lane].Section is { CanCollapse: true })
+        {
+            SectionToggled?.Invoke(this, _layout.Lanes[lane].SectionIndex);
+        }
+    }
+
+    void ILanesAutomationHost.SelectLane(int lane)
+    {
+        if (_layout.Lanes[lane].Section != null)
+        {
+            SectionClicked?.Invoke(this, _layout.Lanes[lane].SectionIndex);
+        }
+    }
+
+    double ILanesAutomationHost.ScrollPercent =>
+        _layout.MaxScrollY <= 0 ? -1 : 100.0 * _layout.ScrollY / _layout.MaxScrollY;
+
+    double ILanesAutomationHost.ViewPercent => 100.0 * _layout.ViewHeight / (_layout.ViewHeight + _layout.MaxScrollY);
+
+    void ILanesAutomationHost.SetScrollPercent(double percent) =>
+        ScrollYTo((int) Math.Round(_layout.MaxScrollY * percent / 100));
+
+    int ILanesAutomationHost.ItemCount => _layout.ItemCount;
+
+    object ILanesAutomationHost.ItemKey(int item) => _items[item];
+
+    int ILanesAutomationHost.ItemOfKey(object key) =>
+        key is T item && _indexOfItem.TryGetValue(item, out int index) && index < _layout.ItemCount ? index : -1;
+
+    int ILanesAutomationHost.LaneOfItem(int item) => _layout.LaneOf(item).Index;
 
     /// <summary>
-    /// What a screen reader is told about an item: which page of which document. The grid's items have
-    /// no name at all (their label is empty), so this is more than the native control says.
+    /// Which page of which document. The grid's items have no name at all -- their label is empty -- so
+    /// this is more than the native control says.
     /// </summary>
-    private string AccessibleNameOf(int index)
+    string ILanesAutomationHost.ItemName(int item)
     {
-        var section = _lanes[_laneOfItem[index]].Section;
+        var section = _layout.LaneOf(item).Section;
         if (section is { Collapsed: true })
         {
-            return $"{section.Title}, collapsed, {section.CollapsedLabel}";
+            return string.Format(UiStrings.LanesCollapsedDocument, section.Title, section.CollapsedLabel);
         }
-        return section == null ? $"Page {LabelFor(index)}" : $"Page {LabelFor(index)}, {section.Title}";
+        var (position, size) = ((ILanesAutomationHost) this).ItemPosition(item);
+        return section == null
+            ? string.Format(UiStrings.LanesPageName, position, size)
+            : string.Format(UiStrings.LanesPageInDocument, position, size, section.Title);
     }
 
-    /// <summary>The flat list handed to assistive technology: each heading, then its pages.</summary>
-    private List<(Lane Lane, int Item)> BuildAccessibleChildren()
+    (int Position, int Size) ILanesAutomationHost.ItemPosition(int item)
     {
-        var list = new List<(Lane, int)>();
-        foreach (var lane in _lanes)
+        var section = _layout.LaneOf(item).Section;
+        return section == null
+            ? (item + 1, _items.Count)
+            : (item - section.StartIndex + 1, section.Count);
+    }
+
+    Rectangle ILanesAutomationHost.ItemScreenBounds(int item) =>
+        _canvas.RectangleToScreen(_layout.CellRect(item).ToSD());
+
+    bool ILanesAutomationHost.ItemOnScreen(int item) => _layout.IsOnScreen(item);
+
+    bool ILanesAutomationHost.ItemSelected(int item) => IsSelected(item);
+
+    int ILanesAutomationHost.FocusedItem => _focusIndex;
+
+    IReadOnlyList<int> ILanesAutomationHost.SelectedItems =>
+        Enumerable.Range(0, _layout.ItemCount).Where(IsSelected).ToList();
+
+    void ILanesAutomationHost.SelectOnly(int item)
+    {
+        SelectIndices([item]);
+        _anchorIndex = item;
+    }
+
+    void ILanesAutomationHost.AddToSelection(int item)
+    {
+        if (!IsSelected(item))
         {
-            if (lane.Section != null)
-            {
-                list.Add((lane, -1));
-            }
-            for (int k = 0; k < lane.Count; k++)
-            {
-                list.Add((lane, lane.Start + k));
-            }
+            ToggleSelected(item);
         }
-        return list;
+    }
+
+    void ILanesAutomationHost.RemoveFromSelection(int item)
+    {
+        if (IsSelected(item))
+        {
+            ToggleSelected(item);
+        }
+    }
+
+    void ILanesAutomationHost.FocusItem(int item)
+    {
+        _canvas.Focus();
+        _focusCues = true;
+        SetFocusIndex(item);
+        EnsureVisible(item);
+    }
+
+    void ILanesAutomationHost.ScrollToItem(int item) => EnsureVisible(item);
+
+    void ILanesAutomationHost.OpenItem(int item)
+    {
+        SelectIndices([item]);
+        ItemClicked?.Invoke(this, EventArgs.Empty);
+    }
+
+    (int Lane, int Item) ILanesAutomationHost.HitTest(Point screen)
+    {
+        var p = _canvas.PointToClient(screen);
+        int item = _layout.ItemAt(p.X, p.Y);
+        if (item >= 0)
+        {
+            return (_layout.LaneOf(item).Index, item);
+        }
+        return (_layout.LaneAt(p.Y, false)?.Index ?? -1, -1);
     }
 
     // ---------- measuring (prototype only) ----------
@@ -1532,37 +1436,37 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         var sw = new Stopwatch();
         var vertical = new List<double>();
         var painted = new List<int>();
-        int maxY = Math.Max(0, _contentHeight - ViewHeight);
         const int frames = 240;
         for (int i = 0; i < frames; i++)
         {
-            _scrollY = (int) ((long) maxY * i / (frames - 1));
+            _layout.SetScrollY((int) ((long) _layout.MaxScrollY * i / (frames - 1)));
             _canvas.Invalidate();
             sw.Restart();
             _canvas.Update();
             vertical.Add(sw.Elapsed.TotalMilliseconds);
             painted.Add(_lastPaintedItems);
         }
-        _scrollY = 0;
+        _layout.SetScrollY(0);
         var horizontal = new List<double>();
-        var widest = _lanes.OrderByDescending(MaxScrollX).FirstOrDefault();
-        if (widest != null && MaxScrollX(widest) > 0)
+        var widest = _layout.Lanes.OrderByDescending(_layout.MaxScrollX).FirstOrDefault();
+        if (widest != null && _layout.MaxScrollX(widest) > 0)
         {
-            _scrollY = Math.Clamp(widest.Top - _laneGap, 0, maxY);
-            int maxX = MaxScrollX(widest);
+            _layout.EnsureVisible(widest.Start);
+            int maxX = _layout.MaxScrollX(widest);
             for (int i = 0; i < frames; i++)
             {
-                widest.ScrollX = (int) ((long) maxX * i / (frames - 1));
+                _layout.SetScrollX(widest, (int) ((long) maxX * i / (frames - 1)));
                 _canvas.Invalidate();
                 sw.Restart();
                 _canvas.Update();
                 horizontal.Add(sw.Elapsed.TotalMilliseconds);
             }
-            widest.ScrollX = 0;
+            _layout.SetScrollX(widest, 0);
         }
-        ClampScroll();
+        _layout.SetScrollY(0);
+        SyncScrollBar();
         _canvas.Invalidate();
-        return $"items={_items.Count} lanes={_lanes.Count} client={_canvas.ClientSize.Width}x{_canvas.ClientSize.Height} " +
+        return $"items={_items.Count} lanes={_layout.Lanes.Count} client={_canvas.ClientSize.Width}x{_canvas.ClientSize.Height} " +
                $"scale={_dpiScale} imageSize={_imageSize.Width}\r\n" +
                $"vertical: {Describe(vertical)} itemsPainted(avg)={painted.Average():F1} max={painted.Max()}\r\n" +
                $"horizontal: {Describe(horizontal)}\r\n";
@@ -1572,9 +1476,11 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
 
     private sealed class Canvas : Control
     {
+        private const int WM_GETOBJECT = 0x003D;
         private const int WM_MOUSEHWHEEL = 0x020E;
+        private const int UiaRootObjectId = -25;
+        private const int ObjIdClient = -4;
         private readonly WinFormsLanesView<T> _owner;
-        private List<(Lane Lane, int Item)>? _accessibleChildren;
 
         public Canvas(WinFormsLanesView<T> owner)
         {
@@ -1582,7 +1488,6 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
                      ControlStyles.Selectable | ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
-            AccessibleRole = AccessibleRole.List;
         }
 
         protected override void OnPaint(PaintEventArgs e) => _owner.Paint(e);
@@ -1594,7 +1499,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            _owner.ClampScroll();
+            _owner.UpdateViewport();
         }
 
         protected override void OnFontChanged(EventArgs e)
@@ -1641,6 +1546,19 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == WM_GETOBJECT)
+            {
+                // Answered here rather than by WinForms, for assistive technology of both kinds: asked
+                // as UI Automation the provider is handed out as it is, asked as MSAA the system wraps
+                // it. WinForms would answer with an object that knows the control and none of what is
+                // drawn in it.
+                int id = unchecked((int) m.LParam.ToInt64());
+                if (id is UiaRootObjectId or ObjIdClient)
+                {
+                    m.Result = _owner._automation.ReturnProvider(m.WParam, m.LParam);
+                    return;
+                }
+            }
             if (m.Msg == WM_MOUSEHWHEEL)
             {
                 int delta = (short) ((m.WParam.ToInt64() >> 16) & 0xFFFF);
@@ -1682,6 +1600,7 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
         {
             base.OnGotFocus(e);
             Invalidate();
+            _owner._automation.FocusChanged(_owner._focusIndex);
         }
 
         protected override void OnLostFocus(EventArgs e)
@@ -1714,6 +1633,12 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
             _owner.DragDrop(e);
         }
 
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            _owner._automation.Disconnect();
+            base.OnHandleDestroyed(e);
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -1722,264 +1647,6 @@ public class WinFormsLanesView<T> : IListView<T> where T : notnull
                 _owner.ClearImages();
             }
             base.Dispose(disposing);
-        }
-
-        // ----- accessibility -----
-
-        protected override AccessibleObject CreateAccessibilityInstance() => new CanvasAccessible(this);
-
-        public List<(Lane Lane, int Item)> AccessibleChildren =>
-            _accessibleChildren ??= _owner.BuildAccessibleChildren();
-
-        private readonly Dictionary<int, ChildAccessible> _childObjects = new();
-
-        public void ResetAccessibleChildren()
-        {
-            _accessibleChildren = null;
-            _childObjects.Clear();
-            if (IsHandleCreated)
-            {
-                AccessibilityNotifyClients(AccessibleEvents.Reorder, -1);
-            }
-        }
-
-        private int ChildIdOfItem(int item) => AccessibleChildren.FindIndex(x => x.Item == item);
-
-        public void NotifyFocus(int item)
-        {
-            if (IsHandleCreated && item >= 0 && ChildIdOfItem(item) is >= 0 and var id)
-            {
-                AccessibilityNotifyClients(AccessibleEvents.Focus, id);
-            }
-        }
-
-        public void NotifySelection(int item)
-        {
-            if (!IsHandleCreated)
-            {
-                return;
-            }
-            if (item >= 0 && item < _owner._items.Count && _owner.IsSelected(item) &&
-                ChildIdOfItem(item) is >= 0 and var id)
-            {
-                AccessibilityNotifyClients(AccessibleEvents.Selection, id);
-            }
-            else
-            {
-                AccessibilityNotifyClients(AccessibleEvents.SelectionWithin, -1);
-            }
-        }
-
-        private ChildAccessible? ChildObject(int index)
-        {
-            if (index < 0 || index >= AccessibleChildren.Count)
-            {
-                return null;
-            }
-            if (!_childObjects.TryGetValue(index, out var child))
-            {
-                child = new ChildAccessible(this, index);
-                _childObjects[index] = child;
-            }
-            return child;
-        }
-
-        private sealed class CanvasAccessible(Canvas canvas) : ControlAccessibleObject(canvas)
-        {
-            public override AccessibleRole Role => AccessibleRole.List;
-
-            public override string Name => canvas.AccessibleName ?? "Pages";
-
-            public override int GetChildCount() => canvas.AccessibleChildren.Count;
-
-            public override AccessibleObject? GetChild(int index) => canvas.ChildObject(index);
-
-            public override AccessibleObject? HitTest(int x, int y)
-            {
-                var p = canvas.PointToClient(new Point(x, y));
-                if (!canvas.ClientRectangle.Contains(p))
-                {
-                    return null;
-                }
-                var owner = canvas._owner;
-                int item = owner.ItemAt(p);
-                if (item != -1)
-                {
-                    return canvas.ChildObject(canvas.ChildIdOfItem(item));
-                }
-                var lane = owner.LaneAtY(p.Y, false);
-                if (lane?.Section != null && owner.HeaderRect(lane).Contains(p))
-                {
-                    return canvas.ChildObject(canvas.AccessibleChildren.FindIndex(c => c.Lane == lane && c.Item == -1));
-                }
-                return this;
-            }
-
-            public override AccessibleObject? GetFocused() =>
-                canvas.Focused && canvas._owner._focusIndex >= 0
-                    ? canvas.ChildObject(canvas.ChildIdOfItem(canvas._owner._focusIndex))
-                    : null;
-
-            public override AccessibleObject? GetSelected()
-            {
-                int first = canvas._owner.FirstSelectedIndex();
-                return first < 0 ? null : canvas.ChildObject(canvas.ChildIdOfItem(first));
-            }
-        }
-
-        /// <summary>A heading or a page, as assistive technology sees it.</summary>
-        private sealed class ChildAccessible(Canvas canvas, int index) : AccessibleObject
-        {
-            private WinFormsLanesView<T> Owner => canvas._owner;
-            private (Lane Lane, int Item) Entry =>
-                index < canvas.AccessibleChildren.Count ? canvas.AccessibleChildren[index] : default;
-            private bool IsHeading => Entry.Item == -1;
-            private bool Stale => Entry.Lane == null || (!IsHeading && Entry.Item >= Owner._items.Count);
-
-            public override AccessibleObject Parent => canvas.AccessibilityObject;
-
-            public override AccessibleRole Role => IsHeading ? AccessibleRole.Grouping : AccessibleRole.ListItem;
-
-            public override string? Name
-            {
-                get
-                {
-                    if (Stale)
-                    {
-                        return null;
-                    }
-                    var section = Entry.Lane.Section;
-                    return IsHeading ? $"{section!.Title}, {section.Meta}" : Owner.AccessibleNameOf(Entry.Item);
-                }
-            }
-
-            public override Rectangle Bounds
-            {
-                get
-                {
-                    if (Stale)
-                    {
-                        return Rectangle.Empty;
-                    }
-                    var rect = IsHeading ? Owner.HeaderRect(Entry.Lane) : Owner.CellRect(Entry.Item);
-                    return canvas.RectangleToScreen(rect);
-                }
-            }
-
-            public override AccessibleStates State
-            {
-                get
-                {
-                    if (Stale)
-                    {
-                        return AccessibleStates.Unavailable;
-                    }
-                    var rect = IsHeading ? Owner.HeaderRect(Entry.Lane) : Owner.CellRect(Entry.Item);
-                    var state = canvas.ClientRectangle.IntersectsWith(rect)
-                        ? AccessibleStates.None
-                        : AccessibleStates.Offscreen;
-                    if (IsHeading)
-                    {
-                        var section = Entry.Lane.Section!;
-                        if (section.CanCollapse)
-                        {
-                            state |= section.Collapsed ? AccessibleStates.Collapsed : AccessibleStates.Expanded;
-                        }
-                        return state;
-                    }
-                    state |= AccessibleStates.Selectable | AccessibleStates.Focusable;
-                    if (Owner._behavior.MultiSelect)
-                    {
-                        state |= AccessibleStates.MultiSelectable;
-                    }
-                    if (Owner.IsSelected(Entry.Item))
-                    {
-                        state |= AccessibleStates.Selected;
-                    }
-                    if (canvas.Focused && Owner._focusIndex == Entry.Item)
-                    {
-                        state |= AccessibleStates.Focused;
-                    }
-                    return state;
-                }
-            }
-
-            public override string? DefaultAction => Stale
-                ? null
-                : IsHeading
-                    ? Entry.Lane.Section!.CanCollapse ? (Entry.Lane.Section.Collapsed ? "Expand" : "Collapse") : "Select"
-                    : "Open";
-
-            public override void DoDefaultAction()
-            {
-                if (Stale)
-                {
-                    return;
-                }
-                if (IsHeading)
-                {
-                    if (Entry.Lane.Section!.CanCollapse)
-                    {
-                        Owner.SectionToggled?.Invoke(Owner, Entry.Lane.SectionIndex);
-                    }
-                    else
-                    {
-                        Owner.SectionClicked?.Invoke(Owner, Entry.Lane.SectionIndex);
-                    }
-                    return;
-                }
-                Owner.SelectIndices([Entry.Item]);
-                Owner.ItemClicked?.Invoke(Owner, EventArgs.Empty);
-            }
-
-            public override void Select(AccessibleSelection flags)
-            {
-                if (Stale)
-                {
-                    return;
-                }
-                if (IsHeading)
-                {
-                    Owner.SectionClicked?.Invoke(Owner, Entry.Lane.SectionIndex);
-                    return;
-                }
-                int item = Entry.Item;
-                if ((flags & AccessibleSelection.TakeFocus) != 0)
-                {
-                    canvas.Focus();
-                    Owner._focusCues = true;
-                    Owner.SetFocusIndex(item);
-                    Owner.EnsureVisible(item);
-                }
-                if ((flags & AccessibleSelection.TakeSelection) != 0)
-                {
-                    Owner.SelectIndices([item]);
-                    Owner._anchorIndex = item;
-                }
-                if ((flags & AccessibleSelection.AddSelection) != 0 && !Owner.IsSelected(item))
-                {
-                    Owner.SelectIndices(Enumerable.Range(0, Owner._items.Count)
-                        .Where(i => i == item || Owner.IsSelected(i)).ToList());
-                }
-                if ((flags & AccessibleSelection.RemoveSelection) != 0 && Owner.IsSelected(item))
-                {
-                    Owner.SelectIndices(Enumerable.Range(0, Owner._items.Count)
-                        .Where(i => i != item && Owner.IsSelected(i)).ToList());
-                }
-                if ((flags & AccessibleSelection.ExtendSelection) != 0)
-                {
-                    Owner.SelectRange(Owner._anchorIndex < 0 ? item : Owner._anchorIndex, item);
-                }
-            }
-
-            public override AccessibleObject? Navigate(AccessibleNavigation direction) => direction switch
-            {
-                AccessibleNavigation.Next or AccessibleNavigation.Right or AccessibleNavigation.Down =>
-                    canvas.ChildObject(index + 1),
-                AccessibleNavigation.Previous or AccessibleNavigation.Left or AccessibleNavigation.Up =>
-                    canvas.ChildObject(index - 1),
-                _ => null
-            };
         }
     }
 }

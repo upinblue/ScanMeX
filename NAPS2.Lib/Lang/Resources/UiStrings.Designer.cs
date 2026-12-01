@@ -4742,6 +4742,36 @@ namespace NAPS2.Lang.Resources {
             }
         }
 
+        internal static string LanesCanvasName {
+            get {
+                return ResourceManager.GetString("LanesCanvasName", resourceCulture);
+            }
+        }
+
+        internal static string LanesPageName {
+            get {
+                return ResourceManager.GetString("LanesPageName", resourceCulture);
+            }
+        }
+
+        internal static string LanesPageInDocument {
+            get {
+                return ResourceManager.GetString("LanesPageInDocument", resourceCulture);
+            }
+        }
+
+        internal static string LanesCollapsedDocument {
+            get {
+                return ResourceManager.GetString("LanesCollapsedDocument", resourceCulture);
+            }
+        }
+
+        internal static string LanesUnassignedPages {
+            get {
+                return ResourceManager.GetString("LanesUnassignedPages", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Writing the file....
         /// </summary>

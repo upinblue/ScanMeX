@@ -1606,6 +1606,21 @@
   <data name="DocumentLanesHidden" xml:space="preserve">
     <value>Dokumente als Zeilen, aus</value>
   </data>
+  <data name="LanesCanvasName" xml:space="preserve">
+    <value>Seiten</value>
+  </data>
+  <data name="LanesPageName" xml:space="preserve">
+    <value>Seite {0} von {1}</value>
+  </data>
+  <data name="LanesPageInDocument" xml:space="preserve">
+    <value>Seite {0} von {1}, {2}</value>
+  </data>
+  <data name="LanesCollapsedDocument" xml:space="preserve">
+    <value>{0}, eingeklappt, {1}</value>
+  </data>
+  <data name="LanesUnassignedPages" xml:space="preserve">
+    <value>Seiten ohne Dokument</value>
+  </data>
   <data name="DocumentActivityWriting" xml:space="preserve">
     <value>Datei wird geschrieben...</value>
   </data>
