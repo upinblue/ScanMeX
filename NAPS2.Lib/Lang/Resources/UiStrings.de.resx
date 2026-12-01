@@ -1597,6 +1597,15 @@
   <data name="PageNumbersHidden" xml:space="preserve">
     <value>Seitenzahlen anzeigen, aus</value>
   </data>
+  <data name="DocumentLanes" xml:space="preserve">
+    <value>Jedes Dokument als eine Zeile anzeigen</value>
+  </data>
+  <data name="DocumentLanesShown" xml:space="preserve">
+    <value>Dokumente als Zeilen, ein</value>
+  </data>
+  <data name="DocumentLanesHidden" xml:space="preserve">
+    <value>Dokumente als Zeilen, aus</value>
+  </data>
   <data name="DocumentActivityWriting" xml:space="preserve">
     <value>Datei wird geschrieben...</value>
   </data>

@@ -18,6 +18,12 @@ public abstract class ListViewBehavior<T> where T : notnull
 
     public virtual bool ShowPageNumbers => false;
 
+    /// <summary>
+    /// PROTOTYPE. Whether each section is one row that scrolls sideways rather than a wrapped grid. Read
+    /// once, when the list view is created.
+    /// </summary>
+    public virtual bool Lanes => false;
+
     public bool ScrollOnDrag { get; protected set; }
 
     public bool UseHandCursor { get; protected set; }

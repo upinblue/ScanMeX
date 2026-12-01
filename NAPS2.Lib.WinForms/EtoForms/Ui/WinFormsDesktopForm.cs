@@ -72,7 +72,7 @@ public class WinFormsDesktopForm : DesktopForm
         _form.FormClosing += OnFormClosing;
 
         // TODO: Remove this if https://github.com/picoe/Eto/issues/2601 is fixed
-        NativeListView.KeyDown += (_, e) => OnKeyDown(new KeyEventArgs(e.KeyData.ToEto(), KeyEventType.KeyDown));
+        NativeCanvas.KeyDown += (_, e) => OnKeyDown(new KeyEventArgs(e.KeyData.ToEto(), KeyEventType.KeyDown));
 
         Load += (_, _) => colorScheme.ColorSchemeChanged += ColorSchemeChanged;
         UnLoad += (_, _) => colorScheme.ColorSchemeChanged -= ColorSchemeChanged;
@@ -121,9 +121,12 @@ public class WinFormsDesktopForm : DesktopForm
 
         LoadToolStripLocation();
 
-        NativeListView.TabIndex = 7;
-        NativeListView.BorderStyle = WF.BorderStyle.None;
-        NativeListView.Focus();
+        NativeCanvas.TabIndex = 7;
+        if (NativeListView is { } listView)
+        {
+            listView.BorderStyle = WF.BorderStyle.None;
+        }
+        NativeCanvas.Focus();
     }
 
     protected override void OnShown(EventArgs e)
@@ -151,11 +154,16 @@ public class WinFormsDesktopForm : DesktopForm
                 L.Row(mouseCatcher.ToEto().AlignTrailing()),
                 GetZoomButtons()
             ),
-            GetPageNumbersButton()
+            GetPageNumbersButton(),
+            GetLanesButton()
         );
     }
 
-    private WF.ListView NativeListView => ((WinFormsListView<UiImage>) _listView).NativeControl;
+    private WF.ListView? NativeListView => (_listView as WinFormsListView<UiImage>)?.NativeControl;
+
+    /// <summary>The canvas, whichever of the two views it is.</summary>
+    private WF.Control NativeCanvas =>
+        (WF.Control?) NativeListView ?? ((WinFormsLanesView<UiImage>) _listView).NativeControl;
 
     protected override void SetCulture(string cultureId)
     {
@@ -340,6 +348,11 @@ public class WinFormsDesktopForm : DesktopForm
             (ThumbnailSizes.MAX_SIZE - ThumbnailSizes.MIN_SIZE);
         int hSpacing = thumbnailSize + padding;
         int vSpacing = thumbnailSize + padding * 2;
+        if (NativeListView == null)
+        {
+            // The lanes view spaces its own pages.
+            return;
+        }
         WinFormsHacks.SetListSpacing(NativeListView,
             (int) Math.Round(hSpacing * scale),
             (int) Math.Round(vSpacing * scale));

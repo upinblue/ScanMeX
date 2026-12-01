@@ -224,6 +224,13 @@ public class CommonConfig
     [User]
     public bool ShowPageNumbers { get; set; }
 
+    /// <summary>
+    /// PROTOTYPE. Whether the canvas shows each document as one row that scrolls sideways, instead of
+    /// wrapping its pages into a grid.
+    /// </summary>
+    [User]
+    public bool ShowDocumentLanes { get; set; }
+
     [Common]
     public bool DisableScannerSharing { get; set; }
 

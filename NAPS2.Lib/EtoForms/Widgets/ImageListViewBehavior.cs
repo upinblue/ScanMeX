@@ -26,6 +26,8 @@ public class ImageListViewBehavior : ListViewBehavior<UiImage>
 
     public override bool ShowPageNumbers => _config.Get(c => c.ShowPageNumbers);
 
+    public override bool Lanes => _config.Get(c => c.ShowDocumentLanes);
+
     public override Image GetImage(IListView<UiImage> listView, UiImage item)
     {
         using var thumbnail = _thumbnailProvider.GetThumbnail(item, listView.ImageSize.Width);

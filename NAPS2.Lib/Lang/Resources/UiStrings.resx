@@ -1706,6 +1706,15 @@
   <data name="PageNumbersHidden" xml:space="preserve">
     <value>Show page numbers, off</value>
   </data>
+  <data name="DocumentLanes" xml:space="preserve">
+    <value>Show each document as one row</value>
+  </data>
+  <data name="DocumentLanesShown" xml:space="preserve">
+    <value>Documents as rows, on</value>
+  </data>
+  <data name="DocumentLanesHidden" xml:space="preserve">
+    <value>Documents as rows, off</value>
+  </data>
   <data name="DocumentActivityWriting" xml:space="preserve">
     <value>Writing the file...</value>
   </data>

@@ -4724,6 +4724,24 @@ namespace NAPS2.Lang.Resources {
             }
         }
 
+        internal static string DocumentLanes {
+            get {
+                return ResourceManager.GetString("DocumentLanes", resourceCulture);
+            }
+        }
+
+        internal static string DocumentLanesShown {
+            get {
+                return ResourceManager.GetString("DocumentLanesShown", resourceCulture);
+            }
+        }
+
+        internal static string DocumentLanesHidden {
+            get {
+                return ResourceManager.GetString("DocumentLanesHidden", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Writing the file....
         /// </summary>

@@ -779,6 +779,39 @@ public abstract class DesktopForm : EtoFormBase
             on ? UiStrings.PageNumbersShown : UiStrings.PageNumbersHidden);
     }
 
+    private Button? _lanesButton;
+
+    /// <summary>
+    /// PROTOTYPE. Switches the canvas between the wrapping grid and one row per document.
+    /// </summary>
+    protected LayoutElement GetLanesButton()
+    {
+        _lanesButton = C.ImageButton(Commands.ToggleLanes);
+        EtoPlatform.Current.ConfigureZoomButton(_lanesButton, "arrow_switch_small");
+        _lanesButton.ToolTip = UiStrings.DocumentLanes;
+        bool on = Config.Get(c => c.ShowDocumentLanes);
+        _lanesButton.BackgroundColor = on ? _colorScheme.HighlightBackgroundColor : _colorScheme.BackgroundColor;
+        EtoPlatform.Current.SetAccessibleName(_lanesButton,
+            on ? UiStrings.DocumentLanesShown : UiStrings.DocumentLanesHidden);
+        return _lanesButton.AlignTrailing().Padding(left: LeonardoTokens.Space.XS);
+    }
+
+    /// <summary>
+    /// PROTOTYPE. The two views are two controls, and which one a window has is decided when it is built
+    /// -- so switching rebuilds the window, the way a language change does. Good enough to judge the
+    /// view by; a finished version swaps the control in place and keeps the scroll position.
+    /// </summary>
+    public void ToggleLanes()
+    {
+        bool on = !Config.Get(c => c.ShowDocumentLanes);
+        Config.User.Set(c => c.ShowDocumentLanes, on);
+        ScanConsole.App(on
+            ? "The canvas now shows each document as one row. The window is being rebuilt."
+            : "The canvas now wraps the pages of each document into a grid. The window is being rebuilt.");
+        // Dispatched: this runs inside the click of a button that the rebuild disposes.
+        Invoker.Current.InvokeDispatch(() => SetCulture(Config.Get(c => c.Culture) ?? "en"));
+    }
+
     public void TogglePageNumbers()
     {
         bool on = !Config.Get(c => c.ShowPageNumbers);

@@ -138,6 +138,12 @@ public class DesktopCommands
             Text = UiStrings.ShowPageNumbers,
             IconName = "page_numbers_small"
         };
+        ToggleLanes = new ActionCommand(() => _desktopFormProvider.DesktopForm.ToggleLanes())
+        {
+            Text = UiStrings.DocumentLanes,
+            // PROTOTYPE: a stand-in; the toggle needs an icon of its own.
+            IconName = "arrow_switch_small"
+        };
         SaveSelectedPdf = new ActionCommand(imageListActions.SaveSelectedAsPdf)
         {
             Text = UiStrings.SaveSelectedAsPdf
@@ -467,6 +473,7 @@ public class DesktopCommands
     public ActionCommand PreviousDocument { get; set; }
     public ActionCommand NextDocument { get; set; }
     public ActionCommand TogglePageNumbers { get; set; }
+    public ActionCommand ToggleLanes { get; set; }
     public ActionCommand ToggleCollapse { get; set; }
     public ActionCommand CollapseAll { get; set; }
     public ActionCommand ExpandAll { get; set; }

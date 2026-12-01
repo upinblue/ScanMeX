@@ -46,7 +46,7 @@ public class WinFormsEtoPlatform : EtoPlatform
     }
 
     public override IListView<T> CreateListView<T>(ListViewBehavior<T> behavior) =>
-        new WinFormsListView<T>(behavior);
+        behavior.Lanes ? new WinFormsLanesView<T>(behavior) : new WinFormsListView<T>(behavior);
 
     public override void ConfigureImageButton(Button button, ButtonFlags flags)
     {

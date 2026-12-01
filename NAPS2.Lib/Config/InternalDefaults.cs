@@ -61,6 +61,7 @@ public static class InternalDefaults
             DesktopToolStripDock = DockStyle.Top,
             EventLogging = EventType.None,
             ShowPageNumbers = false,
+            ShowDocumentLanes = false,
             SidebarVisible = true,
             SidebarWidth = 260,
             DocumentPanelVisible = true,
