@@ -24,7 +24,24 @@ public class NotificationManager
         {
             Notifications.Add(notification);
             Updated?.Invoke(this, EventArgs.Empty);
+            DropIfAlreadyFinished(notification);
         });
+    }
+
+    /// <summary>
+    /// A progress card for an operation that finished before its view existed has nothing left to say, and
+    /// nothing else would ever remove it: the view hides itself from <c>Finished</c>, which already fired,
+    /// and in its constructor it has no manager yet to hide itself from. Writing a document to a local
+    /// folder is quick enough to hit this on every scan, which left a "Saving..." card on screen for good
+    /// beside documents that read "Filed locally". Checked after <see cref="Updated"/>, so a view that
+    /// subscribed to <c>Finished</c> during it either hears it or is seen to have missed it here.
+    /// </summary>
+    private void DropIfAlreadyFinished(NotificationModel notification)
+    {
+        if (notification is ProgressNotification { Op.IsFinished: true } && Notifications.Remove(notification))
+        {
+            Updated?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>
