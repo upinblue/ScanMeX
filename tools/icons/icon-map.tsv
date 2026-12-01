@@ -96,6 +96,8 @@ ask	question_circle
 zoom_in	zoom_in
 zoom_out	zoom_out
 zoom_actual	ratio_one_to_one
+# The toggle beside the zoom buttons that numbers the pages within their document.
+page_numbers	number_symbol
 large_tiles	grid
 application_side_list	panel_left
 application_cascade	square_multiple

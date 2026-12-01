@@ -35,8 +35,10 @@ public class LayoutControl : LayoutElement
         bool? scale = null, Padding? padding = null, int? spacingAfter = null,
         int? width = null, int? minWidth = null, int? maxWidth = null, int? naturalWidth = null,
         int? height = null, int? minHeight = null, int? maxHeight = null, int? naturalHeight = null,
-        int? wrapDefaultWidth = null, LayoutAlignment? alignment = null, LayoutVisibility? visibility = null)
+        int? wrapDefaultWidth = null, LayoutAlignment? alignment = null, LayoutVisibility? visibility = null,
+        Func<int>? dynamicMaxHeight = null)
     {
+        DynamicMaxHeight = dynamicMaxHeight ?? control.DynamicMaxHeight;
         Control = control.Control;
         Scale = scale ?? control.Scale;
         Padding = padding ?? control.Padding;
@@ -65,6 +67,13 @@ public class LayoutControl : LayoutElement
     private int? MinHeight { get; }
     private int? MaxHeight { get; }
     private int? NaturalHeight { get; }
+
+    /// <summary>
+    /// A maximum height that is asked for on every layout pass rather than fixed when the layout is
+    /// built, for a control whose share of its panel depends on how big the window currently is.
+    /// Takes precedence over <see cref="MaxHeight"/>.
+    /// </summary>
+    private Func<int>? DynamicMaxHeight { get; }
     private int? WrapDefaultWidth { get; }
 
     public override void DoLayout(LayoutContext context, RectangleF bounds)
@@ -179,9 +188,9 @@ public class LayoutControl : LayoutElement
         {
             size.Height = Height.Value * context.Scale;
         }
-        if (MaxHeight != null)
+        if ((DynamicMaxHeight?.Invoke() ?? MaxHeight) is { } maxHeight)
         {
-            size.Height = Math.Min(size.Height, MaxHeight.Value * context.Scale);
+            size.Height = Math.Min(size.Height, maxHeight * context.Scale);
         }
         if (MinHeight != null)
         {

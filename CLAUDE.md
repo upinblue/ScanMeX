@@ -250,6 +250,35 @@ reference, which is what two scans with one profile give you. A profile edited b
 therefore refuse a merge that would have been fine; refusing is the conservative direction, since the
 profile is what decides the folder, the name and the archive.
 
+### Getting around a long batch
+
+With two hundred pages in the window the way to the tenth document was the scroll wheel. Three things
+shorten it, and none of them is a second view of the pages:
+
+- **Picking a document in the list brings its heading into view** (`DocumentPanel.DocumentPicked` ->
+  `IListView.ScrollTo`). Only in that direction: pages clicked in the canvas point the list at their
+  document without scrolling anything, because the operator is already looking at them.
+  `EnsureVisible` alone leaves the heading cut off above the first page, so `ScrollTo` nudges the list
+  down by what is missing of the band (`ListViewGroups.ScrollBy`, LVM_SCROLL, pixels in icon view).
+- **`Mod+PageUp` / `Mod+PageDown` step from document to document** (also in the Document menu).
+  `DocumentNavigation.Target` decides where a step lands: from the far end of the selection in the
+  direction of travel, from outside the list when nothing is selected, and never wrapping round --
+  holding the key down has to come to rest on the last document. A step selects the document's pages,
+  which is what points the list and the inspector at it.
+- **The document list grows with the window**, up to 40 % of its height (`DocumentPanel.ListHeight`,
+  through `LayoutControl.DynamicMaxHeight`); it used to be six rows whatever the window's size. Still a
+  cap rather than `Scale()`: the inspector is the part that is worked in.
+
+**The page-number toggle sits beside the zoom buttons** and is the same setting as the check box in the
+settings dialog (`ShowPageNumbers`), so each has to tell the other (`DesktopForm.PageNumbersChanged`).
+It is drawn as selection -- the tint of a selected page -- not as an accent fill, and its accessible
+name carries the state, because a plain button has no checked state for a screen reader to read. It is
+left out when an administrator has locked the setting. **`WinFormsDesktopForm` overrides
+`GetControlButtons`**, so a button added only to the base class's row never appears on Windows.
+
+Known and not fixed here: the corner buttons share a row with the notification column, so a batch that
+leaves more "PDF saved" notifications than fit the window's height pushes them off the bottom.
+
 ### Pasting pages
 
 A paste goes directly behind the selection -- behind its last page in window order -- and the pasted

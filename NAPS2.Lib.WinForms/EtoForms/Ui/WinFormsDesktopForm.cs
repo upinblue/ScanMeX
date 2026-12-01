@@ -150,7 +150,8 @@ public class WinFormsDesktopForm : DesktopForm
             L.Overlay(
                 L.Row(mouseCatcher.ToEto().AlignTrailing()),
                 GetZoomButtons()
-            )
+            ),
+            GetPageNumbersButton()
         );
     }
 

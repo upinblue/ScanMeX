@@ -49,6 +49,10 @@ public static class EtoLayoutExtensions
     public static LayoutControl MaxHeight(this Control control, int maxHeight) =>
         new LayoutControl(control, maxHeight: maxHeight);
 
+    /// <summary>A maximum height asked for on every layout pass; see LayoutControl.DynamicMaxHeight.</summary>
+    public static LayoutControl MaxHeight(this Control control, Func<int> maxHeight) =>
+        new LayoutControl(control, dynamicMaxHeight: maxHeight);
+
     public static LayoutControl Size(this Control control, int width, int height) =>
         new LayoutControl(control, width: width, height: height);
 

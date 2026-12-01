@@ -1694,6 +1694,18 @@
   <data name="ToolbarDocument" xml:space="preserve">
     <value>Document</value>
   </data>
+  <data name="PreviousDocument" xml:space="preserve">
+    <value>Previous document</value>
+  </data>
+  <data name="NextDocument" xml:space="preserve">
+    <value>Next document</value>
+  </data>
+  <data name="PageNumbersShown" xml:space="preserve">
+    <value>Show page numbers, on</value>
+  </data>
+  <data name="PageNumbersHidden" xml:space="preserve">
+    <value>Show page numbers, off</value>
+  </data>
   <data name="ManageProfiles" xml:space="preserve">
     <value>Manage profiles...</value>
   </data>

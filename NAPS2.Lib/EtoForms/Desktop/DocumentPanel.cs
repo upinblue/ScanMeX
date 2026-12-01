@@ -43,10 +43,41 @@ public class DocumentPanel : IDisposable
     private readonly DocumentMotion _motion = new(() => EtoPlatform.Current.AnimationsEnabled);
 
     /// <summary>
-    /// How much of the panel the list may take before it starts scrolling. About six rows -- enough to
-    /// see a normal batch at a glance without crowding out the inspector.
+    /// How much of the panel the list may always take before it starts scrolling. About six rows --
+    /// enough to see a normal batch at a glance without crowding out the inspector.
     /// </summary>
     private const int LIST_HEIGHT = 150;
+
+    /// <summary>
+    /// The share of the window's height the list may grow to when there are more documents than fit
+    /// in <see cref="LIST_HEIGHT"/>. Under half, so the inspector keeps the larger part of the panel.
+    /// </summary>
+    private const double LIST_HEIGHT_SHARE = 0.4;
+
+    /// <summary>
+    /// How tall the list may be right now.
+    /// </summary>
+    /// <remarks>
+    /// It used to be six rows whatever the window's size, which on a full-height window left a batch
+    /// of forty documents to be read through a slot the size of a business card while the inspector
+    /// below it stood mostly empty. The list now grows with the window -- but only as far as it has
+    /// rows to show, and never past its share, because the inspector is the part that is worked in.
+    /// </remarks>
+    private int ListHeight()
+    {
+        var window = _list.ParentWindow;
+        if (window == null)
+        {
+            return LIST_HEIGHT;
+        }
+        var scale = EtoPlatform.Current.GetLayoutScaleFactor(window);
+        if (scale <= 0)
+        {
+            return LIST_HEIGHT;
+        }
+        var share = (int) (window.ClientSize.Height / scale * LIST_HEIGHT_SHARE);
+        return Math.Max(LIST_HEIGHT, share);
+    }
 
     /// <summary>
     /// The width wrapping text is measured at, below the 260 the panel can be dragged down to. The
@@ -143,8 +174,9 @@ public class DocumentPanel : IDisposable
             ).Visible(_emptyVis),
             // The list is capped rather than allowed to scale: it is a means of choosing, and letting it
             // grow with the number of documents pushes the inspector -- the part you actually work in --
-            // off the bottom of the panel. It scrolls internally past that height.
-            L.Column(_list.MaxHeight(LIST_HEIGHT)).Visible(_listVis),
+            // off the bottom of the panel. It scrolls internally past that height. The cap follows the
+            // window, so a tall window shows more of a long batch.
+            L.Column(_list.MaxHeight(ListHeight)).Visible(_listVis),
             L.Row(_removeFinished, C.Filler()).Visible(_removeFinishedVis),
             C.Spacer(),
             L.Column(L.Scrollable(_inspector.Content)).Scale()
@@ -258,9 +290,21 @@ public class DocumentPanel : IDisposable
         if (document != null)
         {
             SelectPages(document);
+            DocumentPicked?.Invoke(this, document);
         }
         _layoutController?.Invalidate();
     }
+
+    /// <summary>
+    /// The operator picked a document in the list. Its pages have been selected; the window brings them
+    /// into view, because with a long batch they are usually somewhere else entirely and a selection
+    /// that is off screen answers nothing.
+    /// </summary>
+    /// <remarks>
+    /// Only for a pick made here. The other direction -- pages clicked in the canvas pointing the list
+    /// at their document -- must not scroll anything: the operator is already looking at those pages.
+    /// </remarks>
+    public event EventHandler<ScannedDocument>? DocumentPicked;
 
     private string Summarize(IReadOnlyList<ScannedDocument> documents)
     {

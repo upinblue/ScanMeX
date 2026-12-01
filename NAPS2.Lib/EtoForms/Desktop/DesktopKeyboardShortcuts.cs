@@ -29,6 +29,9 @@ public class DesktopKeyboardShortcuts
         // configurable shortcuts: both act on the document the selection sits in.
         _ksm.Assign("Mod+Shift+T", commands.SplitDocument);
         _ksm.Assign("Mod+Shift+M", commands.MergeDocument);
+        // Page Up/Down move through the pages; with the modifier they move through the documents.
+        _ksm.Assign("Mod+PageUp", commands.PreviousDocument);
+        _ksm.Assign("Mod+PageDown", commands.NextDocument);
         _ksm.Assign("Mod+A", commands.SelectAll);
         _ksm.Assign("Mod+C", commands.Copy);
         _ksm.Assign("Mod+V", commands.Paste);

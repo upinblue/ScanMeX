@@ -108,6 +108,23 @@ public class DesktopCommands
         {
             Text = UiStrings.MergeWithPreviousDocument
         };
+        // Stepping from heading to heading: with a long batch in the window the way to a document
+        // further down was the scroll wheel.
+        PreviousDocument = new ActionCommand(() => _desktopFormProvider.DesktopForm.GoToDocument(false))
+        {
+            Text = UiStrings.PreviousDocument,
+            IconName = "arrow_up_small"
+        };
+        NextDocument = new ActionCommand(() => _desktopFormProvider.DesktopForm.GoToDocument(true))
+        {
+            Text = UiStrings.NextDocument,
+            IconName = "arrow_down_small"
+        };
+        TogglePageNumbers = new ActionCommand(() => _desktopFormProvider.DesktopForm.TogglePageNumbers())
+        {
+            Text = UiStrings.ShowPageNumbers,
+            IconName = "page_numbers_small"
+        };
         SaveSelectedPdf = new ActionCommand(imageListActions.SaveSelectedAsPdf)
         {
             Text = UiStrings.SaveSelectedAsPdf
@@ -434,6 +451,9 @@ public class DesktopCommands
     public ActionCommand UploadDocuments { get; set; }
     public ActionCommand SplitDocument { get; set; }
     public ActionCommand MergeDocument { get; set; }
+    public ActionCommand PreviousDocument { get; set; }
+    public ActionCommand NextDocument { get; set; }
+    public ActionCommand TogglePageNumbers { get; set; }
     public ActionCommand SaveSelectedPdf { get; set; }
     public ActionCommand PdfSettings { get; set; }
     public ActionCommand SaveImages { get; set; }

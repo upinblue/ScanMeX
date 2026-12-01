@@ -198,6 +198,7 @@ internal class SettingsForm : EtoDialogBase
 
         var desktop = _desktopFormProvider.DesktopForm;
         desktop.Invalidate();
+        desktop.PageNumbersChanged();
         desktop.PlaceProfilesToolbar();
         if (themeChanged)
         {

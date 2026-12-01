@@ -44,6 +44,14 @@ public interface IListView<T> : Util.ISelectable<T> where T : notnull
     {
     }
 
+    /// <summary>
+    /// Brings the item at the given index into view, together with the heading of its section when it
+    /// is the section's first item. Does not touch the selection.
+    /// </summary>
+    void ScrollTo(int index)
+    {
+    }
+
     /// <summary>Repaints the section headings, for a frame of their motion.</summary>
     void InvalidateSections()
     {

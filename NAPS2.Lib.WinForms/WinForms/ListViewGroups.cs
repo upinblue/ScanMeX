@@ -33,6 +33,18 @@ public static class ListViewGroups
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, ref RECT lParam);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    private const int LVM_SCROLL = LVM_FIRST + 20;
+
+    /// <summary>
+    /// Scrolls the list vertically by the given number of pixels (negative is towards the top), which
+    /// the managed control has no call for. In icon view LVM_SCROLL takes pixels.
+    /// </summary>
+    public static void ScrollBy(ListView view, int pixels) =>
+        SendMessage(view.Handle, LVM_SCROLL, IntPtr.Zero, new IntPtr(pixels));
+
     /// <summary>
     /// The heading band of the given group, in the same coordinates as <see cref="ListViewItem.Bounds"/>
     /// -- so it scrolls with the items -- or null if the control would not say.

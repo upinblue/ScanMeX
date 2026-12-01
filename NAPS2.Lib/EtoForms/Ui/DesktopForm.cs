@@ -118,6 +118,7 @@ public abstract class DesktopForm : EtoFormBase
         _listView.SetSectionMotion(id => (motion.ArriveBar(id), motion.Confirmation(id)));
         motion.Frame += (_, _) => _listView.InvalidateSections();
         _listView.SelectionChanged += ListViewSelectionChanged;
+        _documentPanel.DocumentPicked += (_, document) => ScrollToDocument(document.Id);
         _listView.ImageSize = new Size(_thumbnailController.VisibleSize, _thumbnailController.VisibleSize);
         _listView.ContextMenu = _contextMenu;
 
@@ -469,7 +470,10 @@ public abstract class DesktopForm : EtoFormBase
         if (Shown(ToolbarButtons.DocumentPanel))
             CreateToolbarMenu(Commands.DocumentMenu, new MenuProvider()
                 .Append(Commands.SplitDocument)
-                .Append(Commands.MergeDocument));
+                .Append(Commands.MergeDocument)
+                .Separator()
+                .Append(Commands.PreviousDocument)
+                .Append(Commands.NextDocument));
         CreateToolbarSeparator();
 
         // Throw them away
@@ -620,7 +624,103 @@ public abstract class DesktopForm : EtoFormBase
 
     protected virtual LayoutElement GetControlButtons()
     {
-        return L.Row(GetSidebarButton(), GetDocumentPanelButton(), GetZoomButtons());
+        return L.Row(GetSidebarButton(), GetDocumentPanelButton(), GetZoomButtons(), GetPageNumbersButton());
+    }
+
+    private Button? _pageNumbersButton;
+
+    /// <summary>
+    /// Page numbers on and off, next to the zoom buttons: both change how the pages are drawn rather
+    /// than the pages, and the setting used to be reachable only through the settings dialog -- too far
+    /// away for something an operator wants while checking that a stack is complete and puts away again
+    /// afterwards. It is the same setting, so the dialog's check box and this button always agree.
+    /// </summary>
+    protected LayoutElement GetPageNumbersButton()
+    {
+        if (!PlatformCompat.System.SupportsShowPageNumbers || Config.AppLocked.Has(c => c.ShowPageNumbers))
+        {
+            // Decided by the administrator; a button that cannot change it would be a dead control.
+            return C.None();
+        }
+        _pageNumbersButton = C.ImageButton(Commands.TogglePageNumbers);
+        EtoPlatform.Current.ConfigureZoomButton(_pageNumbersButton, "page_numbers_small");
+        _pageNumbersButton.ToolTip = UiStrings.ShowPageNumbers;
+        UpdatePageNumbersButton();
+        return _pageNumbersButton.AlignTrailing().Padding(left: LeonardoTokens.Space.XS);
+    }
+
+    /// <summary>
+    /// A checked toggle is drawn as selection: the tint the selected pages have, not the accent fill of
+    /// an action.
+    /// </summary>
+    private void UpdatePageNumbersButton()
+    {
+        if (_pageNumbersButton == null)
+        {
+            return;
+        }
+        bool on = Config.Get(c => c.ShowPageNumbers);
+        _pageNumbersButton.BackgroundColor = on ? _colorScheme.HighlightBackgroundColor : _colorScheme.BackgroundColor;
+        // A plain button has no checked state for a screen reader to read, so the name carries it.
+        EtoPlatform.Current.SetAccessibleName(_pageNumbersButton,
+            on ? UiStrings.PageNumbersShown : UiStrings.PageNumbersHidden);
+    }
+
+    public void TogglePageNumbers()
+    {
+        bool on = !Config.Get(c => c.ShowPageNumbers);
+        Config.User.Set(c => c.ShowPageNumbers, on);
+        UpdatePageNumbersButton();
+        // The list reads the setting every time it draws a page, so repainting is all it takes.
+        _listView.Control.Invalidate();
+    }
+
+    /// <summary>
+    /// The setting was changed somewhere else -- the settings dialog, whose check box is the same
+    /// setting as the button here.
+    /// </summary>
+    public void PageNumbersChanged() => UpdatePageNumbersButton();
+
+    /// <summary>
+    /// Steps to the next or the previous document: selects its pages and brings its heading into view.
+    /// </summary>
+    public void GoToDocument(bool forward)
+    {
+        var pages = CanvasPages;
+        var sections = _sectionBuilder.Build(pages);
+        var selection = ImageList.Selection;
+        var selected = new List<int>();
+        for (int i = 0; i < pages.Count; i++)
+        {
+            if (selection.Contains(pages[i]))
+            {
+                selected.Add(i);
+            }
+        }
+        var target = DocumentNavigation.Target(sections, selected, forward);
+        if (target == -1)
+        {
+            // The first document going back or the last one going forward: the step comes to rest
+            // there. The view is still brought to it, so the key does something visible when the
+            // selection has been scrolled away from.
+            if (selected.Count > 0)
+            {
+                _listView.ScrollTo(forward ? selected.Max() : selected.Min());
+            }
+            return;
+        }
+        var section = sections[target];
+        ImageList.UpdateSelection(ListSelection.From(pages.Skip(section.StartIndex).Take(section.Count)));
+        _listView.ScrollTo(section.StartIndex);
+    }
+
+    private void ScrollToDocument(Guid documentId)
+    {
+        var section = _sectionBuilder.Build(CanvasPages).FirstOrDefault(x => x.DocumentId == documentId);
+        if (section != null)
+        {
+            _listView.ScrollTo(section.StartIndex);
+        }
     }
 
     protected LayoutElement GetDocumentPanelButton()
@@ -707,7 +807,12 @@ public abstract class DesktopForm : EtoFormBase
         // none, for the first page of a document, and for anything already archived.
         Commands.SplitDocument.Enabled = _documentEditor.CanSplitAt(ImageList.Selection);
         Commands.MergeDocument.Enabled = _documentEditor.CanMergeWithPrevious(ImageList.Selection);
-        Commands.DocumentMenu.Enabled = Commands.SplitDocument.Enabled || Commands.MergeDocument.Enabled;
+        // Stepping between documents needs documents to step between. Asked of the tracker's sections
+        // rather than the queue: a finished document whose pages were cleared has no heading to go to.
+        bool hasSections = _sectionBuilder.Build(CanvasPages).Count > 0;
+        Commands.PreviousDocument.Enabled = Commands.NextDocument.Enabled = hasSections;
+        Commands.DocumentMenu.Enabled = Commands.SplitDocument.Enabled || Commands.MergeDocument.Enabled ||
+                                        hasSections;
 
         // "All" dropdown items
         Commands.SaveAllPdf.Text = Commands.SaveAllImages.Text = Commands.EmailAll.Text =

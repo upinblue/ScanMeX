@@ -4689,6 +4689,42 @@ namespace NAPS2.Lang.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Previous document.
+        /// </summary>
+        internal static string PreviousDocument {
+            get {
+                return ResourceManager.GetString("PreviousDocument", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Next document.
+        /// </summary>
+        internal static string NextDocument {
+            get {
+                return ResourceManager.GetString("NextDocument", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Show page numbers, on.
+        /// </summary>
+        internal static string PageNumbersShown {
+            get {
+                return ResourceManager.GetString("PageNumbersShown", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Show page numbers, off.
+        /// </summary>
+        internal static string PageNumbersHidden {
+            get {
+                return ResourceManager.GetString("PageNumbersHidden", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Document.
         /// </summary>
         internal static string ToolbarDocument {

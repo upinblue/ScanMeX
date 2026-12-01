@@ -796,6 +796,42 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         _refreshing = false;
     }
 
+    /// <summary>
+    /// Brings a page into view, and with it the heading of its document when it is the document's first
+    /// page -- which is what jumping to a document means.
+    /// </summary>
+    /// <remarks>
+    /// EnsureVisible alone puts the item at the edge of the view and leaves the heading above it cut
+    /// off, so the operator lands on a row of pages with nothing saying whose they are. The list is
+    /// nudged down by what is missing of the band.
+    /// </remarks>
+    public void ScrollTo(int index)
+    {
+        if (index < 0 || index >= Items.Count)
+        {
+            return;
+        }
+        _view.EnsureVisible(index);
+        for (int i = 0; i < _sections.Count; i++)
+        {
+            if (_sections[i].StartIndex != index)
+            {
+                continue;
+            }
+            // Read after EnsureVisible: the band is where the scroll has just put it.
+            var top = Items[index].Bounds.Top - _headerBandHeight;
+            if (ListViewGroups.HeaderBounds(_view, i) is { } band)
+            {
+                top = band.Top;
+            }
+            if (top < 0)
+            {
+                ListViewGroups.ScrollBy(_view, top);
+            }
+            return;
+        }
+    }
+
     private void ScrollToSelection()
     {
         // If selection is empty (e.g. after interleave), this scrolls to top
