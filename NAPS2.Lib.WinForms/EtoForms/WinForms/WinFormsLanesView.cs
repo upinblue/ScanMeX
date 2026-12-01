@@ -22,8 +22,7 @@ namespace NAPS2.EtoForms.WinForms;
 /// past the right edge are cut off. Everything the native control gave for free is therefore done by
 /// hand, in three places: <see cref="LaneLayout"/> says where everything is and what a point means,
 /// <see cref="LanesAutomation"/> is what a screen reader sees, and this class draws and takes the
-/// input. The heading and page drawing is a copy of the grid's, not shared with it, so that the grid
-/// stayed untouched while this was tried.
+/// input. How a page and a heading look is <see cref="PageCanvasPainter"/>'s, shared with the grid.
 /// </remarks>
 public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T : notnull
 {
@@ -577,13 +576,11 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
 
     private bool IsRtl => _canvas.RightToLeft == RightToLeft.Yes;
 
-    private int MirrorX(int x) => IsRtl ? _canvas.ClientSize.Width - 1 - x : x;
+    private Point Logical(Point device) =>
+        new(IsRtl ? LaneLayout.MirrorX(device.X, _canvas.ClientSize.Width) : device.X, device.Y);
 
-    private Point Logical(Point device) => new(MirrorX(device.X), device.Y);
-
-    private Rectangle Dev(Eto.Drawing.Rectangle logical) => IsRtl
-        ? new Rectangle(_canvas.ClientSize.Width - logical.Right, logical.Top, logical.Width, logical.Height)
-        : logical.ToSD();
+    private Rectangle Dev(Eto.Drawing.Rectangle logical) =>
+        (IsRtl ? LaneLayout.Mirror(logical, _canvas.ClientSize.Width) : logical).ToSD();
 
     // ---------- drawing ----------
 
@@ -697,10 +694,7 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
         // An outline only: a translucent fill would be a colour of this view's own making, and what
         // the band has caught already shows as selected.
         using var pen = new Pen(_behavior.ColorScheme.HighlightBorderColor.ToSD());
-        if (IsRtl)
-        {
-            band = new Rectangle(_canvas.ClientSize.Width - band.Right, band.Y, band.Width, band.Height);
-        }
+        band = Dev(band.ToEto());
         g.DrawRectangle(pen, band.X, band.Y, band.Width - 1, band.Height - 1);
     }
 
@@ -968,6 +962,37 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
             ScrollYTo(_layout.ScrollY - e.Delta * step / 120);
         }
     }
+
+    // ---------- touch ----------
+    //
+    // Windows pans a window by touch only up and down unless it is asked otherwise, and a sideways swipe
+    // is handed on as a mouse drag -- which on this canvas picks up the page under the finger and drops
+    // it somewhere else, possibly in another document. The canvas therefore asks for single-finger pans
+    // in both directions and follows them itself. A tap and press-and-hold still arrive as a click and a
+    // right click, which the gesture engine makes of them as before.
+
+    private LaneLayout.Pan? _pan;
+    private Point _panStart;
+
+    private void GesturePan(Point screen, bool begin)
+    {
+        var device = _canvas.PointToClient(screen);
+        if (begin || _pan == null)
+        {
+            _pan = _layout.BeginPan(device.Y);
+            _panStart = device;
+            return;
+        }
+        // Towards the end of a lane is to the left when the language reads right to left.
+        int dx = (device.X - _panStart.X) * (IsRtl ? -1 : 1);
+        if (_layout.MovePan(_pan, dx, device.Y - _panStart.Y, Px(8)))
+        {
+            SyncScrollBar();
+            _canvas.Invalidate();
+        }
+    }
+
+    private void EndPan() => _pan = null;
 
     private void KeyDown(KeyEventArgs e)
     {
@@ -1352,6 +1377,11 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
     {
         private const int WM_GETOBJECT = 0x003D;
         private const int WM_MOUSEHWHEEL = 0x020E;
+        private const int WM_GESTURE = 0x0119;
+        private const int WM_GESTURENOTIFY = 0x011A;
+        private const int GID_PAN = 4;
+        private const int GF_BEGIN = 1;
+        private const int GF_END = 4;
         private const int UiaRootObjectId = -25;
         private const int ObjIdClient = -4;
         private readonly WinFormsLanesView<T> _owner;
@@ -1433,6 +1463,37 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
                     m.Result = _owner._automation.ReturnProvider(m.WParam, m.LParam);
                     return;
                 }
+            }
+            if (m.Msg == WM_GESTURENOTIFY)
+            {
+                // Pans by one finger in both directions, with inertia, and no rails: the axis is locked
+                // by the layout itself, which also knows which lane the finger came down on.
+                var config = new TouchGestures.GESTURECONFIG
+                {
+                    dwID = GID_PAN,
+                    dwWant = 0x1 | 0x2 | 0x4 | 0x10, // GC_PAN, single finger vertically and horizontally, inertia
+                    dwBlock = 0x8 // GC_PAN_WITH_GUTTER
+                };
+                TouchGestures.SetGestureConfig(Handle, 0, 1, [config], Marshal.SizeOf<TouchGestures.GESTURECONFIG>());
+                base.WndProc(ref m);
+                return;
+            }
+            if (m.Msg == WM_GESTURE)
+            {
+                var info = new TouchGestures.GESTUREINFO { cbSize = Marshal.SizeOf<TouchGestures.GESTUREINFO>() };
+                if (TouchGestures.GetGestureInfo(m.LParam, ref info) && info.dwID == GID_PAN)
+                {
+                    _owner.GesturePan(new Point(info.x, info.y), (info.dwFlags & GF_BEGIN) != 0);
+                    if ((info.dwFlags & GF_END) != 0)
+                    {
+                        _owner.EndPan();
+                    }
+                    TouchGestures.CloseGestureInfoHandle(m.LParam);
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
+                base.WndProc(ref m);
+                return;
             }
             if (m.Msg == WM_MOUSEHWHEEL)
             {
@@ -1525,4 +1586,41 @@ public class WinFormsLanesView<T> : IListView<T>, ILanesAutomationHost where T :
             base.Dispose(disposing);
         }
     }
+}
+
+/// <summary>The Win32 gesture API, for the touch pan of <see cref="WinFormsLanesView{T}"/>.</summary>
+internal static class TouchGestures
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GESTURECONFIG
+    {
+        public int dwID;
+        public int dwWant;
+        public int dwBlock;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GESTUREINFO
+    {
+        public int cbSize;
+        public int dwFlags;
+        public int dwID;
+        public IntPtr hwndTarget;
+        public short x;
+        public short y;
+        public int dwInstanceID;
+        public int dwSequenceID;
+        public ulong ullArguments;
+        public int cbExtraArgs;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetGestureConfig(IntPtr hwnd, int reserved, int cIDs, GESTURECONFIG[] config,
+        int cbSize);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetGestureInfo(IntPtr hGestureInfo, ref GESTUREINFO info);
+
+    [DllImport("user32.dll")]
+    public static extern bool CloseGestureInfoHandle(IntPtr hGestureInfo);
 }

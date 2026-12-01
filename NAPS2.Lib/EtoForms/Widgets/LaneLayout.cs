@@ -489,6 +489,75 @@ public sealed class LaneLayout
     }
 
     /// <summary>
+    /// A point's x in a view <paramref name="width"/> wide, mirrored for a language that reads right to left.
+    /// The layout counts from the start of a lane; the view turns what the pointer says into that with
+    /// this, and what the layout says back into the screen with <see cref="Mirror(Rectangle,int)"/>.
+    /// </summary>
+    public static int MirrorX(int x, int width) => width - 1 - x;
+
+    /// <summary>A rectangle mirrored in a view <paramref name="width"/> wide; the counterpart to <see cref="MirrorX"/>.</summary>
+    public static Rectangle Mirror(Rectangle rect, int width) =>
+        new(width - rect.Right, rect.Top, rect.Width, rect.Height);
+
+    /// <summary>A touch pan in progress: where it started, and which way it has been locked.</summary>
+    public sealed class Pan
+    {
+        internal Pan(Lane? lane, int scrollX, int scrollY)
+        {
+            Lane = lane;
+            StartScrollX = scrollX;
+            StartScrollY = scrollY;
+        }
+
+        /// <summary>The lane the finger came down on, or the nearest one; what a sideways pan scrolls.</summary>
+        public Lane? Lane { get; }
+
+        public int StartScrollX { get; }
+
+        public int StartScrollY { get; }
+
+        /// <summary>Null until the finger has moved far enough to say which way it means.</summary>
+        public bool? Horizontal { get; internal set; }
+    }
+
+    /// <summary>Starts a touch pan at a point in the view.</summary>
+    public Pan BeginPan(int y)
+    {
+        var lane = LaneAt(y, true);
+        return new Pan(lane, lane?.ScrollX ?? 0, ScrollY);
+    }
+
+    /// <summary>
+    /// Follows the finger of a touch pan: the content moves with it, sideways in the lane it started on
+    /// or up and down over all of them -- one or the other, decided by the first movement larger than
+    /// <paramref name="slop"/>, the way a list scrolls on a phone. A row of pages that also drifted
+    /// up and down under a sideways swipe would be impossible to read while it moves.
+    /// </summary>
+    /// <param name="dx">How far the finger has moved since the pan began, in logical coordinates --
+    /// towards the end of a lane is positive, whichever way the language reads.</param>
+    /// <param name="dy">How far it has moved down since the pan began.</param>
+    /// <returns>Whether anything scrolled.</returns>
+    public bool MovePan(Pan pan, int dx, int dy, int slop)
+    {
+        if (pan.Horizontal == null)
+        {
+            if (Math.Max(Math.Abs(dx), Math.Abs(dy)) <= slop)
+            {
+                return false;
+            }
+            pan.Horizontal = Math.Abs(dx) > Math.Abs(dy);
+        }
+        if (pan.Horizontal == true)
+        {
+            // The lane may have been rebuilt under the finger by a page arriving; it is the same lane
+            // as long as it shows the same document.
+            var lane = pan.Lane == null ? null : _lanes.FirstOrDefault(x => x.Key == pan.Lane.Key);
+            return lane != null && SetScrollX(lane, pan.StartScrollX - dx);
+        }
+        return SetScrollY(pan.StartScrollY - dy);
+    }
+
+    /// <summary>
     /// Scrolls as little as it takes to bring an item's lane, heading included, and the item itself
     /// into the view.
     /// </summary>

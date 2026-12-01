@@ -466,7 +466,16 @@ public class WinFormsEtoPlatform : EtoPlatform
     {
         void DpiChanged(object? sender, EventArgs eventArgs)
         {
-            callback(GetScaleFactor(control.FindForm().ToEtoWindow()));
+            // A control taken out of a right-to-left window gets a new handle on its way out: its
+            // inherited RightToLeft changes, and WinForms recreates the handle for that -- with no parent,
+            // so in no form and at no scale. Asking for the form's scale then killed the app whenever the
+            // layout removed a drawn control in Hebrew. It is given its scale when it is in a window
+            // again, because going back in recreates the handle once more.
+            if (control.FindForm() is not { } form)
+            {
+                return;
+            }
+            callback(GetScaleFactor(form.ToEtoWindow()));
         }
         void Register()
         {

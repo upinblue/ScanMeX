@@ -336,8 +336,8 @@ The canvas has a second view, behind the toggle beside the page-number button an
 settings dialog (`ShowDocumentLanes`, off by default): every document is one row of pages that scrolls
 sideways on its own, rows stacked. At 200 pages the grid shows less than one document per screen and the
 rows show three, headings included. The grid is still the default and **its pixels are pinned**: the
-50- and 200-page screenshots in `docs/prototypes/lanes` were compared against a build without the lanes,
-plain, with numbers, selected and collapsed, and nothing differs.
+50- and 200-page canvases were compared pixel by pixel against a build without the lanes, plain, with
+numbers, selected and collapsed, and nothing differs (`docs/reviews/2026-12-01-document-lanes.md`).
 
 - **Three files carry it, and none of them knows WinForms but the last two.** `LaneLayout` (in `NAPS2.Lib`)
   says where everything is and what a point means -- lanes, cells, hit testing, **the drop position**,
@@ -377,16 +377,48 @@ plain, with numbers, selected and collapsed, and nothing differs.
   (`Dev`), so the layout and its tests know nothing of the language. The vertical bar docks left, the arrow
   keys and a horizontal wheel flip, and the heading is laid out from the right (`DrawHeading(..., rtl)`;
   the grid never asks for that -- its native control draws left to right whatever the language).
+  The two formulas are `LaneLayout.MirrorX` and `LaneLayout.Mirror`, so `LaneLayoutTests` pins the part
+  that matters: right to left, the right half of a page on screen is *before* it. Driven in Hebrew --
+  arrows, Home/End, Shift+arrows, the rubber band, the four drop positions, the thumb, a horizontal
+  wheel -- and nothing needed changing.
+- **A heading does not take keyboard focus, on purpose.** The grid's headings cannot either (they are
+  native groups that are never made collapsible, see *Sections in the canvas*), so a focus stop in the
+  rows alone would make the arrow keys mean different things in two views of the same canvas, cost one
+  extra key press per document on every walk down the batch, and break "Down goes to the page under
+  this one". Nothing a heading does is out of the keyboard's reach: `Mod+PageUp`/`PageDown` takes hold
+  of a document as a click on its heading does, `Alt+Shift+-` and the Document menu collapse it, and
+  a screen reader reaches the heading's two actions through the document group's `Invoke` and
+  `ExpandCollapse` patterns without focus.
+- **Collapsing or expanding a document raises `ExpandCollapseState` on its group**
+  (`LanesAutomation.RaiseExpandCollapseChanges`), compared against what each document was at the last
+  structure change, so the heading's mark, the menu, the shortcut and a client's own `Expand` all
+  announce it. A structure change alone only says the tree is stale. Read back by a native
+  `IUIAutomation` client in a process of its own: one event per change, with the right document and
+  value, for the heading's mark, the shortcut and a client's own `Expand` and `Collapse`.
 - **The lock needs nothing in `ConfigSerializer`.** The entries there for `ShowPageNumbers` only convert the
   pre-XML settings file, which never had this setting; an element with `mode="override"` in the application
   config locks it, and `DocumentLanesConfigTests` says so. The toolbar button is left out when it is locked.
-- **Cost while a scan arrives was measured, and no change was justified.** 200 pages in 6 documents, Debug:
-  28 canvas updates took 145 ms in all (109 for thumbnails, 35 for laying out again, 19 ms at most for
-  one), 225 repaints 1.0 s over the two minutes; the grid took 213 ms for the same scan. Every update lays
-  out all lanes again and empties the draw cache, which is linear in the pages per update: fine at 200,
-  worth measuring again before anyone scans thousands.
-- **Not looked at by a person:** Narrator, a Windows contrast theme, touch, and a second monitor at another
-  scale. Every colour is `ColorScheme`'s, the focus rectangle is the system's, and the view follows
+- **A sideways swipe on a touch screen scrolls the row under the finger.** Windows pans a window by
+  one finger only up and down unless asked, and hands a sideways swipe on as a mouse drag -- in both
+  views that picked up the page under the finger and dropped it further along, possibly in another
+  document. The rows ask for single-finger pans both ways in `WM_GESTURENOTIFY` and follow `WM_GESTURE`
+  themselves; `LaneLayout.BeginPan`/`MovePan` decide the lane and lock the axis on the first movement
+  past the slop, so a row does not drift up and down while it is swiped. Taps and press-and-hold still
+  reach the mouse handlers through the gesture engine. Seen with injected touch (`InjectTouchInput`, no
+  touch screen was available) in Hebrew: a tap selects, a vertical swipe scrolls the canvas, a sideways
+  one scrolls one row and moves nothing. Press-and-hold for the context menu was not tried. The grid
+  still turns a sideways swipe into a drag; it scrolls up and down and changing it was out of scope.
+- **Cost while a scan arrives was measured at 1000 pages, and no change was justified.** 50 documents of
+  20 pages from the fake scanner, Debug, i5-14400, window 3600 x 2200 at 200 %. Lanes: 99 canvas updates
+  took 750 ms in all, 21 ms at most, 5-11 ms each at the end. Timed on its own in three more runs,
+  laying out again (`Relayout`) was 22 ms at most per update and 0.2-0.8 s over a whole scan. The grid, same
+  scan: 78 updates, 1.5 s, 72 ms at most, about 21 ms each at the end. Repaints of the rows cost 27 ms on
+  average and 52 at most. Two runs of the same scan differed by a factor of eight in total update time
+  (750 ms against 6.4 s): what varies is fetching the thumbnails of the new pages while the scan's own
+  processing has the cores, which both views do, not the layout. So `Relayout` stays a full rebuild.
+- **Not looked at by a person:** Narrator, a Windows contrast theme, a real touch screen or precision
+  touchpad, and a second monitor at another scale (only one monitor, at 200 %, was available). Every
+  colour is `ColorScheme`'s, the focus rectangle is the system's, and the view follows
   `AttachDpiDependency`, so none of it should differ -- but nobody has looked.
 
 ### Pasting pages
@@ -1114,6 +1146,13 @@ otherwise take only its natural width.
   destroyed, so calling it from a refresh method leaks one subscription per call. `DocumentInspector` had
   it inside `Refresh`, which runs on every keystroke in the identifier box *and* on every queue change.
   Attach once, keep the scale in a field, and repaint from that.
+- **In a right-to-left window, removing a control recreates its handle -- outside any form.** Its
+  inherited `RightToLeft` changes on the way out, and WinForms rebuilds the handle for that with no
+  parent, which fires the handle-created half of `AttachDpiDependency`. `FindForm()` is null at that
+  moment, and asking it for the scale killed the app the first time the layout took a drawn control
+  out in Hebrew (twice: once after a 1000-page scan, once laying out the recovery prompt). The callback
+  is now skipped while the control is in no form; going back into a window recreates the handle once
+  more.
 
 A `GridView` does not inherit the theme: its background comes out black on the Fluent surface unless
 `BackgroundColor` is set, and its cell images are bitmaps, so they need the real DPI scale rather than

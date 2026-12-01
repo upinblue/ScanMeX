@@ -94,6 +94,7 @@ internal sealed class LanesAutomation
     private readonly Dictionary<object, LaneElement> _lanes = new();
     private readonly Dictionary<object, ItemElement> _items = new();
     private int _nextId = 1;
+    private Dictionary<object, bool> _collapsed = new();
 
     public LanesAutomation(ILanesAutomationHost host)
     {
@@ -132,7 +133,39 @@ internal sealed class LanesAutomation
         {
             _lanes.Remove(key);
         }
+        RaiseExpandCollapseChanges();
         Raise(() => Native.UiaRaiseStructureChangedEvent(_root, StructureChangeType.ChildrenInvalidated, null, 0));
+    }
+
+    /// <summary>
+    /// Tells a client which documents were collapsed or expanded since the last change. A structure change
+    /// alone says only that the tree is stale; a screen reader announces "collapsed" or "expanded" from this
+    /// event, and without it a document folded away by the heading's mark, the menu or the shortcut changes
+    /// state without a word. Remembered for every lane, listened to or not -- otherwise the first change
+    /// after a client attaches would have nothing to compare against.
+    /// </summary>
+    private void RaiseExpandCollapseChanges()
+    {
+        var now = new Dictionary<object, bool>();
+        for (int lane = 0; lane < _host.LaneCount; lane++)
+        {
+            if (_host.LaneCanCollapse(lane) || _host.LaneCollapsed(lane))
+            {
+                now[_host.LaneKey(lane)] = _host.LaneCollapsed(lane);
+            }
+        }
+        foreach (var (key, collapsed) in now)
+        {
+            if (_collapsed.TryGetValue(key, out bool was) && was != collapsed)
+            {
+                int lane = _host.LaneOfKey(key);
+                var oldState = (int) (was ? ExpandCollapseState.Collapsed : ExpandCollapseState.Expanded);
+                var newState = (int) (collapsed ? ExpandCollapseState.Collapsed : ExpandCollapseState.Expanded);
+                Raise(() => Native.UiaRaiseAutomationPropertyChangedEvent(Lane(lane),
+                    PropertyId.ExpandCollapseState, oldState, newState));
+            }
+        }
+        _collapsed = now;
     }
 
     public void FocusChanged(int item)
@@ -551,6 +584,7 @@ internal sealed class LanesAutomation
         public const int IsControlElement = 30016;
         public const int IsContentElement = 30017;
         public const int IsOffscreen = 30022;
+        public const int ExpandCollapseState = 30070;
         public const int PositionInSet = 30152;
         public const int SizeOfSet = 30153;
     }
@@ -590,6 +624,11 @@ internal sealed class LanesAutomation
 
         [DllImport("UIAutomationCore.dll")]
         public static extern int UiaRaiseAutomationEvent(IRawElementProviderSimple provider, int eventId);
+
+        [DllImport("UIAutomationCore.dll")]
+        public static extern int UiaRaiseAutomationPropertyChangedEvent(IRawElementProviderSimple provider,
+            int propertyId, [MarshalAs(UnmanagedType.Struct)] object oldValue,
+            [MarshalAs(UnmanagedType.Struct)] object newValue);
 
         [DllImport("UIAutomationCore.dll")]
         public static extern int UiaRaiseStructureChangedEvent(IRawElementProviderSimple provider,

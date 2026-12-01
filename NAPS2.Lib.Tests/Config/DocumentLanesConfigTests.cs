@@ -1,3 +1,4 @@
+#nullable enable
 using NAPS2.Sdk.Tests;
 using Xunit;
 

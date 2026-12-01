@@ -292,6 +292,112 @@ public class LaneLayoutTests
         Assert.Equal((index, anchor, after), ThreeDocuments().DropPosition(x, y));
     }
 
+    /// <summary>
+    /// Right to left, a lane starts at the right edge, so the half of a page that means "before it" is
+    /// the right half on screen -- the left half in a language that reads left to right. The view turns
+    /// a pointer into the layout's coordinates with <see cref="LaneLayout.MirrorX"/>; this pins that the
+    /// two together give the grid's answer for the gesture the operator sees.
+    /// </summary>
+    [Theory]
+    [InlineData(330, 1, 1, false)] // the right half of A's second page on screen: before it
+    [InlineData(300, 2, 1, true)] // the left half of it: after it
+    [InlineData(395, 0, 0, false)] // the margin at the right edge: before A's first page
+    [InlineData(20, 4, 3, true)] // the empty space at the left, past A's last page, still means A
+    public void RightToLeftADropMeansTheMirroredHalf(int deviceX, int index, int anchor, bool after)
+    {
+        var layout = ThreeDocuments();
+
+        Assert.Equal((index, anchor, after), layout.DropPosition(LaneLayout.MirrorX(deviceX, 400), 50));
+    }
+
+    [Fact]
+    public void RightToLeftAPageIsDrawnWhereThePointerFindsIt()
+    {
+        var layout = ThreeDocuments();
+        for (int item = 0; item < 4; item++)
+        {
+            var onScreen = LaneLayout.Mirror(layout.CellRect(item), 400);
+            Assert.Equal(item, layout.ItemAt(LaneLayout.MirrorX(onScreen.Left, 400), 50));
+            Assert.Equal(item, layout.ItemAt(LaneLayout.MirrorX(onScreen.Right - 1, 400), 50));
+        }
+        // A's first page is at the right edge: 400 less the margin.
+        Assert.Equal(new Rectangle(340, 40, 50, 100), LaneLayout.Mirror(layout.CellRect(0), 400));
+    }
+
+    /// <summary>
+    /// A sideways swipe scrolls the lane under the finger and nothing else. Windows hands an unclaimed
+    /// sideways swipe on as a mouse drag, which picked up the page under the finger and dropped it
+    /// somewhere else.
+    /// </summary>
+    [Fact]
+    public void ASidewaysPanScrollsTheLaneItStartedOn()
+    {
+        var layout = ThreeDocuments(viewHeight: 500);
+        var pan = layout.BeginPan(350);
+
+        Assert.True(layout.MovePan(pan, -60, 5, 8));
+
+        Assert.True(pan.Horizontal);
+        Assert.Equal(60, layout.Lanes[2].ScrollX);
+        Assert.Equal(0, layout.Lanes[0].ScrollX);
+        Assert.Equal(0, layout.ScrollY);
+    }
+
+    [Fact]
+    public void APanIsLockedToTheWayItFirstWent()
+    {
+        var layout = ThreeDocuments(viewHeight: 300);
+        layout.SetScrollY(150);
+        var pan = layout.BeginPan(250);
+        layout.MovePan(pan, -40, 0, 8);
+
+        // The finger drifts up as well; the canvas does not follow it.
+        layout.MovePan(pan, -80, 100, 8);
+
+        Assert.Equal(80, layout.Lanes[2].ScrollX);
+        Assert.Equal(150, layout.ScrollY);
+    }
+
+    [Fact]
+    public void AnUpwardPanScrollsTheCanvasAndNoLane()
+    {
+        var layout = ThreeDocuments();
+        var pan = layout.BeginPan(50);
+
+        Assert.True(layout.MovePan(pan, 3, -100, 8));
+
+        Assert.False(pan.Horizontal);
+        Assert.Equal(100, layout.ScrollY);
+        Assert.All(layout.Lanes, x => Assert.Equal(0, x.ScrollX));
+    }
+
+    [Fact]
+    public void AMovementWithinTheSlopDecidesNothing()
+    {
+        var layout = ThreeDocuments(viewHeight: 500);
+        var pan = layout.BeginPan(350);
+
+        Assert.False(layout.MovePan(pan, -8, 6, 8));
+
+        Assert.Null(pan.Horizontal);
+        Assert.Equal(0, layout.Lanes[2].ScrollX);
+    }
+
+    [Fact]
+    public void APanCarriesOnAcrossARebuildOfTheLayout()
+    {
+        var layout = ThreeDocuments(viewHeight: 500);
+        var pan = layout.BeginPan(350);
+        layout.MovePan(pan, -30, 0, 8);
+
+        // A page arrives while the finger is down, and the lanes are laid out again.
+        var rebuilt = LaneLayout.Build([Section("A", 0, 4, A), Section("B", 4, 2, B), Section("C", 6, 11, C)],
+            17, _ => 50, Metrics, layout);
+        Assert.True(rebuilt.MovePan(pan, -70, 0, 8));
+
+        Assert.Equal(70, rebuilt.Lanes[2].ScrollX);
+    }
+
     [Fact]
     public void ADropBelowTheLastLaneLandsInIt()
     {

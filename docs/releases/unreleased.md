@@ -34,6 +34,33 @@ archiving changed; what changed is how the window looks and where a few commands
   instead of disappearing. Screen readers announce each new document. With "Animation effects" switched
   off in Windows the changes are a short fade, and a click in the document list ends them at once.
 
+## Added — documents as rows
+
+A long batch is easier to look over. In the usual view the pages of each document wrap into a grid, so
+with a few hundred pages a screen holds less than one document. Switched to rows, every document is one
+row of pages that scrolls sideways on its own, and a screen shows several documents, headings included.
+
+- **Where to switch it:** the button beside the page-number button in the bottom corner of the page
+  area, or **Show each document as one row** in Settings. Both are the same setting. **It is off by
+  default**, so nothing changes until someone turns it on. Switching keeps the selected pages and the
+  part of the batch you were looking at.
+- **Everything else works as in the grid.** Pages are dragged between documents, a document is collapsed
+  to its first page, Ctrl+Page Up and Ctrl+Page Down step from document to document, and the toolbar
+  commands act on the selection. The arrow keys move along a row, Up and Down go to the document above
+  or below.
+- **Scrolling a row:** Shift with the mouse wheel, a horizontal wheel or a touchpad swipe over the row,
+  or the row's own scroll bar, which appears when the pointer is over it. Pages fade out at an edge
+  where the row goes on.
+- Pages that belong to no document, such as imported files, wrap into rows that fit the window, as they
+  do in the grid.
+- Screen readers announce each page as "Page 2 of 5, ORDER4711.pdf", each document as a group that can
+  be collapsed and expanded, and a document being collapsed or expanded.
+- In right-to-left languages the rows run from right to left.
+- **Administrators can decide it for everyone.** In `appsettings.xml` next to `ScanMe.exe`,
+  `<ShowDocumentLanes mode="override">true</ShowDocumentLanes>` turns the rows on for every user and
+  `false` keeps them off; the button is then not shown and the check box in Settings cannot be
+  changed.
+
 ## Improved — scan throughput
 
 The throughput figures below were measured on the customer's own paperwork, from Release builds, on an Intel Core
