@@ -22,8 +22,14 @@ namespace NAPS2.EtoForms.Widgets;
 /// failed and waiting must stay distinguishable without colour vision and in a contrast theme.
 /// </param>
 /// <param name="DocumentId">The document the section heads, for its motion; null for unassigned pages.</param>
+/// <param name="CanCollapse">Whether the heading offers to collapse or expand the section.</param>
+/// <param name="Collapsed">Whether the section is collapsed: its one item stands for all of its pages,
+/// and is drawn as a stack.</param>
+/// <param name="CollapsedLabel">What is written under the one item of a collapsed section in place of
+/// its page number -- how many pages it stands for.</param>
 public record ListViewSection(string Title, string Meta, Color Color, int StartIndex, int Count,
-    string? IconName = null, Guid? DocumentId = null)
+    string? IconName = null, Guid? DocumentId = null, bool CanCollapse = false, bool Collapsed = false,
+    string? CollapsedLabel = null)
 {
     public int EndIndex => StartIndex + Count - 1;
 

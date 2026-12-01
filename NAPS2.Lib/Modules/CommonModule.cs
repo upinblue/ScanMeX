@@ -86,6 +86,9 @@ public class CommonModule : Module
         // window it was added to. A language change builds a second window, and a shared panel would
         // hand it the controls the first window disposed on its way out.
         builder.RegisterType<DocumentPanel>().AsSelf();
+        // One for the app, like the queue: which documents are collapsed has to survive the window
+        // being rebuilt for a language change.
+        builder.RegisterType<DocumentCollapse>().AsSelf().SingleInstance();
         builder.RegisterType<DocumentSectionBuilder>().AsSelf().SingleInstance();
         builder.RegisterType<DocumentEditor>().AsSelf().SingleInstance();
         // TODO: Use PdfiumWorkerCoordinator?

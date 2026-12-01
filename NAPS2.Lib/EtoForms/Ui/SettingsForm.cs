@@ -16,6 +16,7 @@ internal class SettingsForm : EtoDialogBase
     private readonly CheckBox _scanChangesDefaultProfile = C.CheckBox(UiStrings.ScanChangesDefaultProfile);
     private readonly CheckBox _showProfilesToolbar = C.CheckBox(UiStrings.ShowProfilesToolbar);
     private readonly CheckBox _showPageNumbers = C.CheckBox(UiStrings.ShowPageNumbers);
+    private readonly CheckBox _collapseArchived = C.CheckBox(UiStrings.CollapseArchivedDocuments);
     private readonly EnumDropDownWidget<ScanButtonDefaultAction> _scanButtonDefaultAction = new(scale: false);
     private readonly EnumDropDownWidget<SaveButtonDefaultAction> _saveButtonDefaultAction = new(scale: false);
     private readonly CheckBox _clearAfterSaving = C.CheckBox(UiStrings.ClearAfterSaving);
@@ -103,6 +104,7 @@ internal class SettingsForm : EtoDialogBase
                         ).Aligned()
                         : C.None(),
                     PlatformCompat.System.SupportsShowPageNumbers ? _showPageNumbers : C.None(),
+                    _collapseArchived,
                     PlatformCompat.System.SupportsProfilesToolbar ? _showProfilesToolbar : C.None(),
                     _scanChangesDefaultProfile,
                     PlatformCompat.System.SupportsButtonActions
@@ -163,6 +165,7 @@ internal class SettingsForm : EtoDialogBase
         UpdateCheckbox(_scanChangesDefaultProfile, c => c.ScanChangesDefaultProfile);
         UpdateCheckbox(_showProfilesToolbar, c => c.ShowProfilesToolbar);
         UpdateCheckbox(_showPageNumbers, c => c.ShowPageNumbers);
+        UpdateCheckbox(_collapseArchived, c => c.CollapseArchivedDocuments);
         _scanButtonDefaultAction.SelectedItem = config.Get(c => c.ScanButtonDefaultAction);
         _scanButtonDefaultAction.Enabled = !config.AppLocked.Has(c => c.ScanButtonDefaultAction);
         _saveButtonDefaultAction.SelectedItem = config.Get(c => c.SaveButtonDefaultAction);
@@ -189,6 +192,7 @@ internal class SettingsForm : EtoDialogBase
         SetIfChanged(c => c.ScanChangesDefaultProfile, _scanChangesDefaultProfile.IsChecked());
         SetIfChanged(c => c.ShowProfilesToolbar, _showProfilesToolbar.IsChecked());
         SetIfChanged(c => c.ShowPageNumbers, _showPageNumbers.IsChecked());
+        SetIfChanged(c => c.CollapseArchivedDocuments, _collapseArchived.IsChecked());
         SetIfChanged(c => c.ScanButtonDefaultAction, _scanButtonDefaultAction.SelectedItem);
         SetIfChanged(c => c.SaveButtonDefaultAction, _saveButtonDefaultAction.SelectedItem);
         SetIfChanged(c => c.DeleteAfterSaving, _clearAfterSaving.IsChecked());

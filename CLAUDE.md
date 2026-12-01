@@ -163,10 +163,15 @@ Four things about the WinForms side, each of them measured on a throwaway harnes
 - **The native insertion mark stops being drawn as soon as items are grouped.** That is why the drop
   position is drawn by `DrawDropIndicator` instead. Don't put `InsertionMark` back; it works only in the
   ungrouped case, which is no longer the normal one.
-- **Never collapse a group.** Reading `ListViewItem.Bounds` for an item inside a collapsed group does not
-  return -- the process hangs -- and `GetDragIndex` reads exactly those bounds on every drag. Collapsing
-  finished documents would be a reasonable feature and needs a guard that never asks a collapsed group's
-  items for their bounds.
+- **Never collapse a native group.** Reading `ListViewItem.Bounds` for an item inside a collapsed group
+  does not return -- the process hangs -- and `GetDragIndex` reads exactly those bounds on every drag.
+  Documents *can* be collapsed, but not this way: see **Collapsing a document** below.
+- **A grouped list view never scrolls sideways.** Measured on a throwaway list of three groups of twenty
+  items: ungrouped with `Alignment = Left` it gets a horizontal scroll bar (and fills column by column,
+  not row by row); grouped, `Alignment` only changes the fill order inside each group, the scroll bar
+  stays vertical, and the items past the right edge are simply cut off. "One row per document that
+  scrolls sideways" is therefore not something this control can be configured into; it needs a canvas
+  of its own.
 - **A section is a range, not a set.** Because a document is a run of consecutive pages, the flat item
   index still says where a page is on screen, and everything addressing pages by position -- `MoveTo`,
   the drop index, the selection, `ApplyDiffs` -- keeps working untouched. This was verified for the
@@ -174,6 +179,51 @@ Four things about the WinForms side, each of them measured on a throwaway harnes
 
 Page numbers are per document (`2 / 4`), not per batch, wherever there are sections: which page of this
 document it is answers the question the operator has.
+
+### Collapsing a document
+
+A collapsed document is drawn as its first page alone, as a stack, under a heading that still says how
+many pages it has. With a long batch that is the overview: "Collapse all documents" leaves one tile per
+document. The mark in the heading, the Document menu, the canvas context menu and `Alt+Shift+-` all go
+through `DesktopForm.SetCollapsed`.
+
+- **It is a filter in front of the canvas, nothing else.** `DocumentCollapse.IsHidden` is handed to
+  `ImageListSyncer`/`ImageListDiffer`, which leave the hidden pages out of what the canvas is given. A
+  collapse therefore reaches the list view as an ordinary diff -- items replaced and trimmed, as if the
+  pages had been deleted -- and the pages stay in the image list, in their document and in the file that
+  is written. The tracker, the writer and the uploads do not know a document is collapsed.
+- **So the canvas and the image list are different lists for a second reason.** Besides trailing during a
+  scan, `CanvasPages` is now shorter whenever something is collapsed. A position from the list view has
+  to be translated before anything is moved: `CanvasProjection.ToInsertIndex` for where a drop inserts
+  ("in front of the page shown there", which is behind every hidden page of a collapsed document shown
+  just before it) and `ToItemIndex` for the page the pointer was over. `DragMoveImages` is the one place
+  that does it; anything new that takes an index from the list view has to do the same.
+- **The tile stands for the whole document.** `DocumentCollapse.ExpandSelection` turns a selection that
+  touches a collapsed document into all of its pages -- on a click (`ListViewSelectionChanged`), on a
+  heading click and on a step with `Mod+PageDown`. Deleting, rotating or dragging the tile then does to
+  the document what it looks like it does; a tile acting as its own cover sheet would delete one page of
+  twelve and say nothing. Collapsing a document that holds part of the selection selects the rest of it
+  on the way down for the same reason.
+- **A selected page is never hidden on its own.** Move up and Move down step a page into the document
+  next door, and if that one is collapsed the page would be selected and out of sight.
+  `RevealPartlySelected` runs after every change to the selection and to the image list and opens any
+  collapsed document that holds some but not all of the selection.
+- **What a drag means does not change.** Pages that move join the document they land in, so dragging a
+  tile onto another document merges the two -- exactly as dragging all of its pages there does when it
+  is open. Documents cannot be reordered by dragging, collapsed or not.
+- **The heading counts the document, not the canvas.** A collapsed section has one item and
+  `ListViewSection.CollapsedLabel` says "16 pages" under it in place of `1 / 1`; the builder takes the
+  count from `DocumentCollapse.PagesInWindow`.
+- **A document with one page has no mark**, and one that shrinks to a single page is simply that page:
+  `IsCollapsed` is false for it whatever was asked.
+- **The state belongs to the app, not the window** (`SingleInstance`, like the queue), so it survives the
+  window being rebuilt for a language change; the window takes its subscription to
+  `DocumentCollapse.Changed` back off in `OnClosed`. It is not saved between sessions.
+- **"Collapse documents once they are archived"** (`CollapseArchivedDocuments`, off by default) folds a
+  document away when it reaches an archive -- once. `CollapseArchived` remembers which documents it has
+  done, so one the operator opened again does not snap shut on the next change to the queue.
+- The mark is two strokes drawn by `DrawCollapseMark`, not an icon: it is painted for every heading on
+  every scroll step and takes its colour from the theme.
 
 ### Moving a page from one document to another
 

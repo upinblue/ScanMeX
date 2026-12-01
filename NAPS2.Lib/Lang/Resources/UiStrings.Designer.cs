@@ -4824,6 +4824,51 @@ namespace NAPS2.Lang.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Collapse document.
+        /// </summary>
+        internal static string CollapseDocument {
+            get {
+                return ResourceManager.GetString("CollapseDocument", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Expand document.
+        /// </summary>
+        internal static string ExpandDocument {
+            get {
+                return ResourceManager.GetString("ExpandDocument", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Collapse all documents.
+        /// </summary>
+        internal static string CollapseAllDocuments {
+            get {
+                return ResourceManager.GetString("CollapseAllDocuments", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Expand all documents.
+        /// </summary>
+        internal static string ExpandAllDocuments {
+            get {
+                return ResourceManager.GetString("ExpandAllDocuments", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Collapse documents once they are archived.
+        /// </summary>
+        internal static string CollapseArchivedDocuments {
+            get {
+                return ResourceManager.GetString("CollapseArchivedDocuments", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Document.
         /// </summary>
         internal static string ToolbarDocument {

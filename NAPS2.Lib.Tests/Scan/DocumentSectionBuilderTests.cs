@@ -23,12 +23,14 @@ public class DocumentSectionBuilderTests : ContextualTests
     private readonly UiImageList _imageList = new();
     private readonly DocumentPageTracker _pageTracker;
     private readonly DocumentSectionBuilder _builder;
+    private readonly DocumentCollapse _collapse;
 
     public DocumentSectionBuilderTests()
     {
         _pageTracker = new DocumentPageTracker(_imageList, _queue);
         var colorScheme = new ColorScheme(Substitute.For<IDarkModeProvider>()) { Config = Naps2Config.Stub() };
-        _builder = new DocumentSectionBuilder(_pageTracker, colorScheme);
+        _collapse = new DocumentCollapse(_pageTracker, _queue);
+        _builder = new DocumentSectionBuilder(_pageTracker, colorScheme, _collapse);
     }
 
     private DocumentPipeline CreatePipeline() => new(

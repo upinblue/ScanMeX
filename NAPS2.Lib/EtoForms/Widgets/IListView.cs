@@ -23,6 +23,16 @@ public interface IListView<T> : Util.ISelectable<T> where T : notnull
     /// </summary>
     event EventHandler<int> SectionClicked;
 
+    /// <summary>
+    /// The collapse mark in a section's heading was clicked, by index into the sections last given to
+    /// <see cref="SetSections"/>. Only raised for a section that says it <c>CanCollapse</c>.
+    /// </summary>
+    event EventHandler<int> SectionToggled
+    {
+        add { }
+        remove { }
+    }
+
     void SetItems(IEnumerable<T> items);
 
     /// <summary>

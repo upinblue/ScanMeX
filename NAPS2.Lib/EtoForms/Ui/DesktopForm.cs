@@ -112,6 +112,10 @@ public abstract class DesktopForm : EtoFormBase
         _listView.ItemClicked += ListViewItemClicked;
         _listView.Drop += ListViewDrop;
         _listView.SectionClicked += ListViewSectionClicked;
+        _listView.SectionToggled += ListViewSectionToggled;
+        // The collapse state belongs to the app, not to this window, so the subscription is taken back
+        // off in OnClosed like the queue's.
+        Collapse.Changed += Collapse_Changed;
         // The headings over the pages play the same motion as the document list: one clock, so a new
         // document's marker fades on both at the same moment.
         var motion = _documentPanel.Motion;
@@ -212,6 +216,7 @@ public abstract class DesktopForm : EtoFormBase
                 new SeparatorMenuItem(),
                 C.ButtonMenuItem(this, Commands.SplitDocument),
                 C.ButtonMenuItem(this, Commands.MergeDocument),
+                C.ButtonMenuItem(this, Commands.ToggleCollapse),
                 new SeparatorMenuItem(),
                 C.ButtonMenuItem(this, Commands.Delete)
             ]);
@@ -242,8 +247,98 @@ public abstract class DesktopForm : EtoFormBase
             return;
         }
         var section = sections[index];
-        ImageList.UpdateSelection(ListSelection.From(
-            pages.Skip(section.StartIndex).Take(section.Count)));
+        ImageList.UpdateSelection(Collapse.ExpandSelection(
+            pages.Skip(section.StartIndex).Take(section.Count), ImageList.Images));
+    }
+
+    private DocumentCollapse Collapse => _sectionBuilder.Collapse;
+
+    /// <summary>The collapse mark in a heading: folds that document away, or opens it again.</summary>
+    private void ListViewSectionToggled(object? sender, int index)
+    {
+        var sections = _sectionBuilder.Build(CanvasPages);
+        if (index < 0 || index >= sections.Count || sections[index].DocumentId is not { } id)
+        {
+            return;
+        }
+        var document = _documentQueue.Documents.FirstOrDefault(x => x.Id == id);
+        if (document != null)
+        {
+            SetCollapsed([document], !Collapse.IsCollapsed(document));
+        }
+    }
+
+    /// <summary>
+    /// Collapses or expands documents. A document that holds part of the selection takes the rest of
+    /// it on its way down: the tile left on screen stands for the whole document, and a selection the
+    /// operator cannot see the extent of is not one they can safely act on.
+    /// </summary>
+    private void SetCollapsed(IReadOnlyList<ScannedDocument> documents, bool collapsed)
+    {
+        if (collapsed)
+        {
+            var selection = ImageList.Selection;
+            var whole = documents
+                .Select(Collapse.PagesInWindow)
+                .Where(pages => pages.Any(selection.Contains))
+                .SelectMany(pages => pages)
+                .ToHashSet();
+            if (whole.Any(x => !selection.Contains(x)))
+            {
+                ImageList.UpdateSelection(ListSelection.From(
+                    ImageList.Images.Where(x => selection.Contains(x) || whole.Contains(x))));
+            }
+        }
+        Collapse.Set(documents, collapsed);
+    }
+
+    /// <summary>
+    /// Collapses the documents the selection is in, or expands them when all of them already are.
+    /// </summary>
+    public void ToggleCollapseSelected()
+    {
+        var documents = Collapse.DocumentsOf(ImageList.Selection).Where(Collapse.CanCollapse).ToList();
+        if (documents.Count == 0)
+        {
+            return;
+        }
+        var open = documents.Where(x => !Collapse.IsCollapsed(x)).ToList();
+        SetCollapsed(open.Count > 0 ? open : documents, open.Count > 0);
+    }
+
+    public void CollapseAllDocuments()
+    {
+        SetCollapsed(_documentQueue.Documents.Where(Collapse.CanCollapse).ToList(), true);
+    }
+
+    public void ExpandAllDocuments() => Collapse.ExpandAll();
+
+    private void Collapse_Changed(object? sender, EventArgs e)
+    {
+        Invoker.Current.Invoke(() =>
+        {
+            // Collapsing takes pages out of the canvas and expanding puts them back; the canvas hears
+            // of either as an ordinary change to its items. The sections follow even when no item
+            // moved, because a heading draws whether its document is open.
+            _imageListSyncer?.Flush();
+            UpdateSections(CanvasPages);
+            UpdateToolbar();
+        });
+    }
+
+    /// <summary>
+    /// Opens any collapsed document that holds some of the selected pages but not all of its own. A
+    /// page can get into a collapsed document without going through its tile -- Move up and Move down
+    /// step into the document next door -- and a selected page that is not on screen must not stay
+    /// that way.
+    /// </summary>
+    private void RevealPartlySelected()
+    {
+        var partly = Collapse.PartlySelected(ImageList.Selection);
+        if (partly.Count > 0)
+        {
+            Collapse.Set(partly, false);
+        }
     }
 
     private void ApplyListDiffs(ListViewDiffs<UiImage> diffs, IReadOnlyList<UiImage> pages)
@@ -284,6 +379,10 @@ public abstract class DesktopForm : EtoFormBase
         Invoker.Current.Invoke(() =>
         {
             UpdateToolbar();
+            if (Config.Get(c => c.CollapseArchivedDocuments))
+            {
+                Collapse.CollapseArchived();
+            }
             // The queue changed because a scan has just been split into documents, and the pages those
             // documents are about to head are very likely still waiting on the canvas's throttle. They
             // go in first, so the sections and the pages they address are one and the same list.
@@ -296,6 +395,7 @@ public abstract class DesktopForm : EtoFormBase
     {
         Invoker.Current.InvokeDispatch(() =>
         {
+            RevealPartlySelected();
             UpdateToolbar();
             _listView.Selection = ImageList.Selection;
         });
@@ -303,7 +403,13 @@ public abstract class DesktopForm : EtoFormBase
 
     private void ImageList_ImagesUpdated(object? sender, ImageListEventArgs e)
     {
-        Invoker.Current.InvokeDispatch(UpdateToolbar);
+        Invoker.Current.InvokeDispatch(() =>
+        {
+            // After the tracker has said where a moved page belongs now: it runs on the same event,
+            // and was subscribed first.
+            RevealPartlySelected();
+            UpdateToolbar();
+        });
     }
 
     private void ImageList_ImagesThumbnailInvalidated(object? sender, ImageListEventArgs e)
@@ -338,7 +444,9 @@ public abstract class DesktopForm : EtoFormBase
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        _imageListSyncer = new ImageListSyncer(ImageList, ApplyListDiffs, SynchronizationContext.Current!);
+        // The canvas is not given the pages a collapsed document hides; see DocumentCollapse.
+        _imageListSyncer = new ImageListSyncer(ImageList, ApplyListDiffs, SynchronizationContext.Current!,
+            Collapse.IsHidden);
         EtoPlatform.Current.AttachDpiDependency(_listView.Control,
             scale => SetThumbnailSpacing(_thumbnailController.VisibleSize, scale));
         _desktopController.PreInitialize();
@@ -371,6 +479,7 @@ public abstract class DesktopForm : EtoFormBase
         ImageList.ImagesThumbnailInvalidated -= ImageList_ImagesThumbnailInvalidated;
         _profileManager.ProfilesUpdated -= ProfileManager_ProfilesUpdated;
         _documentQueue.Changed -= DocumentQueue_Changed;
+        Collapse.Changed -= Collapse_Changed;
         _notificationArea.Dispose();
         // The panel belongs to this window: its controls die with the window, and a language change
         // builds a second one that must not inherit them. Disposing it here also takes its
@@ -473,7 +582,11 @@ public abstract class DesktopForm : EtoFormBase
                 .Append(Commands.MergeDocument)
                 .Separator()
                 .Append(Commands.PreviousDocument)
-                .Append(Commands.NextDocument));
+                .Append(Commands.NextDocument)
+                .Separator()
+                .Append(Commands.ToggleCollapse)
+                .Append(Commands.CollapseAll)
+                .Append(Commands.ExpandAll));
         CreateToolbarSeparator();
 
         // Throw them away
@@ -710,7 +823,8 @@ public abstract class DesktopForm : EtoFormBase
             return;
         }
         var section = sections[target];
-        ImageList.UpdateSelection(ListSelection.From(pages.Skip(section.StartIndex).Take(section.Count)));
+        ImageList.UpdateSelection(Collapse.ExpandSelection(
+            pages.Skip(section.StartIndex).Take(section.Count), ImageList.Images));
         _listView.ScrollTo(section.StartIndex);
     }
 
@@ -811,6 +925,14 @@ public abstract class DesktopForm : EtoFormBase
         // rather than the queue: a finished document whose pages were cleared has no heading to go to.
         bool hasSections = _sectionBuilder.Build(CanvasPages).Count > 0;
         Commands.PreviousDocument.Enabled = Commands.NextDocument.Enabled = hasSections;
+        // One command that says what it will do: collapse while any document in the selection is open.
+        var collapsible = Collapse.DocumentsOf(ImageList.Selection).Where(Collapse.CanCollapse).ToList();
+        Commands.ToggleCollapse.Enabled = collapsible.Count > 0;
+        Commands.ToggleCollapse.Text = collapsible.Count > 0 && collapsible.All(Collapse.IsCollapsed)
+            ? UiStrings.ExpandDocument
+            : UiStrings.CollapseDocument;
+        Commands.CollapseAll.Enabled = Collapse.AnyToCollapse;
+        Commands.ExpandAll.Enabled = Collapse.AnyCollapsed;
         Commands.DocumentMenu.Enabled = Commands.SplitDocument.Enabled || Commands.MergeDocument.Enabled ||
                                         hasSections;
 
@@ -898,7 +1020,8 @@ public abstract class DesktopForm : EtoFormBase
 
     private void ListViewSelectionChanged(object? sender, EventArgs e)
     {
-        ImageList.UpdateSelection(_listView.Selection);
+        // The tile of a collapsed document stands for all of its pages.
+        ImageList.UpdateSelection(Collapse.ExpandSelection(_listView.Selection, ImageList.Images));
         UpdateToolbar();
     }
 
@@ -930,7 +1053,13 @@ public abstract class DesktopForm : EtoFormBase
         }
         if (position != -1)
         {
-            _imageListActions.MoveTo(position, anchorIndex);
+            // The list view counts in what it shows, which is fewer pages than there are once a
+            // document is collapsed.
+            var canvas = CanvasPages;
+            var all = ImageList.Images;
+            _imageListActions.MoveTo(
+                CanvasProjection.ToInsertIndex(canvas, all, position),
+                CanvasProjection.ToItemIndex(canvas, all, anchorIndex));
         }
     }
 

@@ -64,6 +64,7 @@ public static class InternalDefaults
             SidebarVisible = true,
             SidebarWidth = 260,
             DocumentPanelVisible = true,
+            CollapseArchivedDocuments = false,
             DocumentPanelWidth = 320,
             EditWithAppPath = "",
             EditWithAppName = "",

@@ -251,9 +251,10 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
             // Numbered within its own document where there are sections: which page of this document
             // it is answers the question the operator has, where its place in the whole batch does not.
             var section = _sections.FirstOrDefault(x => x.Contains(e.ItemIndex));
-            string label = section != null
+            // The one tile of a collapsed document is not "1 / 1": it says how many pages it stands for.
+            string label = section?.CollapsedLabel ?? (section != null
                 ? $"{e.ItemIndex - section.StartIndex + 1} / {section.Count}"
-                : $"{e.ItemIndex + 1} / {_view.Items.Count}";
+                : $"{e.ItemIndex + 1} / {_view.Items.Count}");
             SizeF textSize = TextRenderer.MeasureText(label, _view.Font);
             int textOffset = (int) (textSize.Height + tp);
 
@@ -283,6 +284,10 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
             }
 
             var pageRect = new Rectangle(x, y, width, height);
+            if (section is { Collapsed: true })
+            {
+                DrawStack(e.Graphics, pageRect);
+            }
             DrawPageShadow(e.Graphics, pageRect);
             e.Graphics.DrawImage(image, pageRect);
             // The page keeps its hairline whether or not it is selected: it is the edge of the sheet,
@@ -326,6 +331,10 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
                 backplate.Inflate((int) Math.Round(PageNumberSelectionPadding * _dpiScale),
                     (int) Math.Round(PageNumberSelectionPadding * _dpiScale));
                 DrawSelectionBackplate(e.Graphics, backplate);
+            }
+            if (_sections.FirstOrDefault(s => s.Contains(e.ItemIndex)) is { Collapsed: true })
+            {
+                DrawStack(e.Graphics, pageRect);
             }
             DrawPageShadow(e.Graphics, pageRect);
             e.Graphics.DrawImage(image, pageRect);
@@ -485,7 +494,13 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
             // The status as a shape (check, cross, exclamation mark), the way the document list
             // shows it, rather than a coloured dot: a dot says nothing without colour vision or in a
             // contrast theme. The column is kept for a section without an icon, so titles line up.
-            var icon = new Rectangle(rect.Left + pad, rect.Top + (rect.Height - iconSize) / 2, iconSize, iconSize);
+            var mark = CollapseMarkFor(rect);
+            if (section.CanCollapse)
+            {
+                DrawCollapseMark(e.Graphics, mark, section.Collapsed);
+            }
+            // The column is kept for a section that cannot collapse, so the icons and titles line up.
+            var icon = new Rectangle(mark.Right + pad / 2, rect.Top + (rect.Height - iconSize) / 2, iconSize, iconSize);
             var (arrive, confirmation) = section.DocumentId is { } id && _sectionMotion != null
                 ? _sectionMotion(id)
                 : (0f, 0f);
@@ -494,7 +509,7 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
                 // Leonardo's arrive marker: a short accent bar at the start of the heading, in the gap
                 // before the icon, fading out after the hold.
                 int barWidth = Math.Max(2, (int) Math.Round(3 * _dpiScale));
-                var bar = new Rectangle(icon.Left - pad / 2 - barWidth, icon.Top, barWidth, iconSize);
+                var bar = new Rectangle(mark.Left - pad / 2 - barWidth, icon.Top, barWidth, iconSize);
                 using var path = FluentShapes.RoundedRect(bar, barWidth / 2f);
                 using var brush = new SolidBrush(Color.FromArgb((int) (arrive * 255), scheme.AccentColor.ToSD()));
                 e.Graphics.FillPath(brush, path);
@@ -602,9 +617,66 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         {
             if (HeaderBandFor(i) is { } band && band.Contains(e.X, e.Y))
             {
-                SectionClicked?.Invoke(this, i);
+                // The mark's own column, widened to the band's height and out to the edge: a 16 px
+                // glyph is the drawing, not the target.
+                var mark = CollapseMarkFor(band);
+                if (_sections[i].CanCollapse && e.X <= mark.Right + (int) Math.Round(LeonardoTokens.Space.XS * _dpiScale))
+                {
+                    SectionToggled?.Invoke(this, i);
+                }
+                else
+                {
+                    SectionClicked?.Invoke(this, i);
+                }
                 return;
             }
+        }
+    }
+
+    /// <summary>Where a heading's collapse mark goes: a square at the start of the band.</summary>
+    private Rectangle CollapseMarkFor(Rectangle band)
+    {
+        int pad = (int) Math.Round(LeonardoTokens.Space.S * _dpiScale);
+        int size = (int) Math.Round(LeonardoTokens.Size.Icon * _dpiScale);
+        return new Rectangle(band.Left + pad, band.Top + (band.Height - size) / 2, size, size);
+    }
+
+    /// <summary>
+    /// The chevron that says whether a section is open: pointing down over pages that are shown,
+    /// pointing at the heading's text when they are folded away behind the first one -- the way
+    /// Explorer's own group headings draw it. Two strokes rather than an icon, because it is drawn at
+    /// every scroll step for every heading and its colour follows the theme.
+    /// </summary>
+    private void DrawCollapseMark(Graphics g, Rectangle mark, bool collapsed)
+    {
+        float cx = mark.Left + mark.Width / 2f, cy = mark.Top + mark.Height / 2f;
+        float arm = mark.Width / 4f, depth = mark.Width / 8f;
+        using var pen = new Pen(_behavior.ColorScheme.SecondaryTextColor.ToSD(), Math.Max(1f, 1.5f * _dpiScale))
+        {
+            StartCap = System.Drawing.Drawing2D.LineCap.Round,
+            EndCap = System.Drawing.Drawing2D.LineCap.Round,
+            LineJoin = System.Drawing.Drawing2D.LineJoin.Round
+        };
+        var points = collapsed
+            ? new[] { new PointF(cx - depth, cy - arm), new PointF(cx + depth, cy), new PointF(cx - depth, cy + arm) }
+            : new[] { new PointF(cx - arm, cy - depth), new PointF(cx, cy + depth), new PointF(cx + arm, cy - depth) };
+        g.DrawLines(pen, points);
+    }
+
+    /// <summary>
+    /// Two sheets showing behind a page that stands for a collapsed document, so the one tile reads as
+    /// a stack rather than as a document that happens to have one page.
+    /// </summary>
+    private void DrawStack(Graphics g, Rectangle page)
+    {
+        int step = Math.Max(2, (int) Math.Round(3 * _dpiScale));
+        using var fill = new SolidBrush(_behavior.ColorScheme.BackgroundColor.ToSD());
+        using var pen = DefaultPen;
+        for (int i = 2; i >= 1; i--)
+        {
+            var sheet = new Rectangle(page.X + i * step, page.Y + i * step, page.Width - 1, page.Height - 1);
+            g.FillRectangle(fill, sheet);
+            g.DrawRectangle(pen, sheet);
         }
     }
 
@@ -670,6 +742,8 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
     public event EventHandler<DropEventArgs>? Drop;
 
     public event EventHandler<int>? SectionClicked;
+
+    public event EventHandler<int>? SectionToggled;
 
     private ListView.ListViewItemCollection Items => _view.Items;
 

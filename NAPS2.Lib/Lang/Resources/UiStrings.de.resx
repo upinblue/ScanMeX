@@ -1630,6 +1630,21 @@
   <data name="UploadNotificationLatest" xml:space="preserve">
     <value>Zuletzt: {0}</value>
   </data>
+  <data name="CollapseDocument" xml:space="preserve">
+    <value>Dokument einklappen</value>
+  </data>
+  <data name="ExpandDocument" xml:space="preserve">
+    <value>Dokument ausklappen</value>
+  </data>
+  <data name="CollapseAllDocuments" xml:space="preserve">
+    <value>Alle Dokumente einklappen</value>
+  </data>
+  <data name="ExpandAllDocuments" xml:space="preserve">
+    <value>Alle Dokumente ausklappen</value>
+  </data>
+  <data name="CollapseArchivedDocuments" xml:space="preserve">
+    <value>Archivierte Dokumente automatisch einklappen</value>
+  </data>
   <data name="ManageProfiles" xml:space="preserve">
     <value>Profile verwalten...</value>
   </data>

@@ -236,6 +236,13 @@ public class CommonConfig
     [User]
     public bool DocumentPanelVisible { get; set; }
 
+    /// <summary>
+    /// Whether a document is collapsed in the canvas once it has reached an archive. Off unless asked
+    /// for: pages that fold away by themselves are a surprise to anyone who did not choose it.
+    /// </summary>
+    [User]
+    public bool CollapseArchivedDocuments { get; set; }
+
     [User]
     public int DocumentPanelWidth { get; set; }
 

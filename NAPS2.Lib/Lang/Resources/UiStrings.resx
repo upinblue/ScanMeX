@@ -1739,6 +1739,21 @@
   <data name="UploadNotificationLatest" xml:space="preserve">
     <value>Most recent: {0}</value>
   </data>
+  <data name="CollapseDocument" xml:space="preserve">
+    <value>Collapse document</value>
+  </data>
+  <data name="ExpandDocument" xml:space="preserve">
+    <value>Expand document</value>
+  </data>
+  <data name="CollapseAllDocuments" xml:space="preserve">
+    <value>Collapse all documents</value>
+  </data>
+  <data name="ExpandAllDocuments" xml:space="preserve">
+    <value>Expand all documents</value>
+  </data>
+  <data name="CollapseArchivedDocuments" xml:space="preserve">
+    <value>Collapse documents once they are archived</value>
+  </data>
   <data name="ManageProfiles" xml:space="preserve">
     <value>Manage profiles...</value>
   </data>

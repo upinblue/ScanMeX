@@ -17,11 +17,19 @@ public class DocumentSectionBuilder
     private readonly DocumentPageTracker _pageTracker;
     private readonly ColorScheme _colorScheme;
 
-    public DocumentSectionBuilder(DocumentPageTracker pageTracker, ColorScheme colorScheme)
+    public DocumentSectionBuilder(DocumentPageTracker pageTracker, ColorScheme colorScheme,
+        DocumentCollapse collapse)
     {
         _pageTracker = pageTracker;
         _colorScheme = colorScheme;
+        Collapse = collapse;
     }
+
+    /// <summary>
+    /// Which documents are collapsed. The canvas is fed through it, so the pages given to
+    /// <see cref="Build"/> already lack the hidden ones; this is what says so in the heading.
+    /// </summary>
+    public DocumentCollapse Collapse { get; }
 
     /// <summary>
     /// The sections for the given pages, in their order. Empty when no page belongs to a document at
@@ -55,7 +63,9 @@ public class DocumentSectionBuilder
 
     private ListViewSection Describe(ScannedDocument? document, int startIndex, int count)
     {
-        var pageCount = DocumentInspector.PageCount(count);
+        // A collapsed document is one item in the canvas and still however many pages it has.
+        var collapsed = document != null && Collapse.IsCollapsed(document);
+        var pageCount = DocumentInspector.PageCount(collapsed ? Collapse.PagesInWindow(document!).Count : count);
         if (document == null)
         {
             return new ListViewSection(UiStrings.SectionUnassigned, pageCount,
@@ -68,6 +78,6 @@ public class DocumentSectionBuilder
         var title = DocumentInspector.ResolveName(document) ?? UiStrings.DocumentNameMissingShort;
         var meta = $"{pageCount}  ·  {DocumentInspector.DescribeStatus(document)}";
         return new ListViewSection(title, meta, color, startIndex, count, DocumentInspector.IconOf(document.Status),
-            document.Id);
+            document.Id, Collapse.CanCollapse(document), collapsed, collapsed ? pageCount : null);
     }
 }

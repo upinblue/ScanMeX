@@ -12,11 +12,18 @@ using TrimOperation = ListViewDiffs<UiImage>.TrimOperation;
 public class ImageListDiffer
 {
     private readonly UiImageList _imageList;
+    private readonly Func<UiImage, bool>? _isHidden;
     private List<ImageRenderState> _currentState = [];
 
-    public ImageListDiffer(UiImageList imageList)
+    /// <param name="imageList">The list to follow.</param>
+    /// <param name="isHidden">Pages the view is not to be given at all -- the pages of a collapsed
+    /// document other than the one that stands for it. Asked on every call, so what it answers may
+    /// change between two of them: a document being collapsed comes out as its pages being taken away,
+    /// exactly as if they had been deleted, and the view needs to know nothing about why.</param>
+    public ImageListDiffer(UiImageList imageList, Func<UiImage, bool>? isHidden = null)
     {
         _imageList = imageList;
+        _isHidden = isHidden;
     }
 
     /// <summary>
@@ -55,7 +62,10 @@ public class ImageListDiffer
             List<ImageRenderState> newState;
             lock (_imageList)
             {
-                newState = _imageList.Images.Select(x => x.GetImageRenderState()).ToList();
+                newState = _imageList.Images
+                    .Where(x => _isHidden == null || !_isHidden(x))
+                    .Select(x => x.GetImageRenderState())
+                    .ToList();
             }
  
             var appendOps = ImmutableList<AppendOperation>.Empty;

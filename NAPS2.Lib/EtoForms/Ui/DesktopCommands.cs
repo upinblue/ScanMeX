@@ -120,6 +120,19 @@ public class DesktopCommands
             Text = UiStrings.NextDocument,
             IconName = "arrow_down_small"
         };
+        // Folding a document away behind its first page, so a long batch fits on a screen.
+        ToggleCollapse = new ActionCommand(() => _desktopFormProvider.DesktopForm.ToggleCollapseSelected())
+        {
+            Text = UiStrings.CollapseDocument
+        };
+        CollapseAll = new ActionCommand(() => _desktopFormProvider.DesktopForm.CollapseAllDocuments())
+        {
+            Text = UiStrings.CollapseAllDocuments
+        };
+        ExpandAll = new ActionCommand(() => _desktopFormProvider.DesktopForm.ExpandAllDocuments())
+        {
+            Text = UiStrings.ExpandAllDocuments
+        };
         TogglePageNumbers = new ActionCommand(() => _desktopFormProvider.DesktopForm.TogglePageNumbers())
         {
             Text = UiStrings.ShowPageNumbers,
@@ -454,6 +467,9 @@ public class DesktopCommands
     public ActionCommand PreviousDocument { get; set; }
     public ActionCommand NextDocument { get; set; }
     public ActionCommand TogglePageNumbers { get; set; }
+    public ActionCommand ToggleCollapse { get; set; }
+    public ActionCommand CollapseAll { get; set; }
+    public ActionCommand ExpandAll { get; set; }
     public ActionCommand SaveSelectedPdf { get; set; }
     public ActionCommand PdfSettings { get; set; }
     public ActionCommand SaveImages { get; set; }

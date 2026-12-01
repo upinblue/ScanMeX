@@ -22,7 +22,7 @@ public class ImageListSyncer
 
     public ImageListSyncer(UiImageList imageList,
         Action<ListViewDiffs<UiImage>, IReadOnlyList<UiImage>> diffCallback,
-        SynchronizationContext syncContext)
+        SynchronizationContext syncContext, Func<UiImage, bool>? isHidden = null)
     {
         _imageList = imageList;
         _diffCallback = diffCallback;
@@ -31,7 +31,7 @@ public class ImageListSyncer
         _imageList.ImagesThumbnailChanged += ImagesUpdated;
         _imageList.ImagesThumbnailInvalidated += ImagesUpdated;
         _syncThrottle = new TimedThrottle(Sync, SyncThrottleInterval);
-        _differ = new ImageListDiffer(_imageList);
+        _differ = new ImageListDiffer(_imageList, isHidden);
         Sync();
     }
 
