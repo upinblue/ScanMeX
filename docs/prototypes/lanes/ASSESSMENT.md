@@ -7,7 +7,7 @@ ship as it stands.
 
 **Finish it, in two stages with a stop in between.** The view does what was asked for: at 200 pages the
 grid shows less than one document per screen and the lanes show three with their headings, and every
-interaction the grid has was brought across in one file of about 1,300 lines. The cost is permanent --
+interaction the grid has was brought across in one file of about 2,000 lines. The cost is permanent --
 a second canvas means everything comctl32 gave for free now has to be kept in step by hand -- and the
 largest open item is accessibility, which is the one Leonardo puts first. So: stage 1 is accessibility
 and tests (below), about a week and a half; if a Narrator session on the result is not acceptable, stop
