@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>ScanMe 1.2.0.0 – Technisches Datenblatt</title>
+<link rel="stylesheet" href="assets/1.2.0.0/datasheet/leonardo.css">
+<style>
+/* Leonardo 0.1.1: every value below comes from leonardo.css (generated/web of upinblue/leonardo). */
+:root {
+  /* Series of the before/after charts: steps of the blue scale, validated with the dataviz checks
+     (far + brand pass; far is below 3:1 on the surface, so every bar carries its value as text). */
+  --before: var(--leonardo-palette-far);
+  --after: var(--leonardo-palette-brand);
+  --after-2: var(--leonardo-palette-near);
+  --page-pad: calc(var(--leonardo-space-xl) + var(--leonardo-space-l));
+}
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+/* leonardo-check: ignore LEO002 A data sheet on A4 sets the root size, so the rem-based type roles keep their ratios at a print density. */
+html { font-size: 12.5px; }
+body {
+  margin: 0; background: var(--leonardo-surface); color: var(--leonardo-text-primary);
+  font-family: var(--leonardo-body-font-family); font-size: var(--leonardo-body-font-size);
+  line-height: var(--leonardo-body-line-height); font-weight: var(--leonardo-body-font-weight);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.page {
+  width: 210mm; height: 297mm; padding: var(--page-pad) var(--page-pad) var(--leonardo-space-xl);
+  position: relative; overflow: hidden; break-after: page;
+}
+.page:last-child { break-after: auto; }
+@media screen {
+  body { background: var(--leonardo-stroke-subtle); }
+  .page { margin: var(--leonardo-space-l) auto; background: var(--leonardo-surface); }
+}
+footer.folio {
+  position: absolute; left: var(--page-pad); right: var(--page-pad); bottom: var(--leonardo-space-l);
+  display: flex; justify-content: space-between;
+}
+
+/* Type roles: placeName, view, section, body, meta */
+h1 { font-family: var(--leonardo-place-name-font-family); font-size: var(--leonardo-place-name-font-size); line-height: var(--leonardo-place-name-line-height); font-weight: var(--leonardo-place-name-font-weight); margin: 0; }
+h2 { font-family: var(--leonardo-view-font-family); font-size: var(--leonardo-view-font-size); line-height: var(--leonardo-view-line-height); font-weight: var(--leonardo-view-font-weight); margin: 0 0 var(--leonardo-space-m); }
+h3 { font-family: var(--leonardo-section-font-family); font-size: var(--leonardo-section-font-size); line-height: var(--leonardo-section-line-height); font-weight: var(--leonardo-section-font-weight); margin: var(--leonardo-space-l) 0 var(--leonardo-space-s); }
+h4 { font: inherit; font-weight: 600; margin: var(--leonardo-space-m) 0 var(--leonardo-space-xs); }
+p { margin: 0 0 var(--leonardo-space-s); }
+.meta, figcaption, .note, footer.folio, th, .legend {
+  font-family: var(--leonardo-meta-font-family); font-size: var(--leonardo-meta-font-size);
+  line-height: var(--leonardo-meta-line-height); font-weight: var(--leonardo-meta-font-weight); color: var(--leonardo-meta-color);
+}
+th { font-weight: 600; }
+.lead { color: var(--leonardo-text-secondary); max-width: 150mm; }
+strong { font-weight: 600; }
+code { font-family: "Cascadia Mono", Consolas, monospace; font-size: inherit; }
+ul { margin: 0 0 var(--leonardo-space-s); padding-left: var(--leonardo-space-m); }
+li { margin-bottom: var(--leonardo-space-xs); }
+.num, td, .figure .value { font-variant-numeric: tabular-nums; }
+
+header.top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: var(--leonardo-space-xl); }
+header.top img { width: 132px; height: auto; }
+header.top .meta { text-align: right; }
+
+.figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--leonardo-space-l); margin: var(--leonardo-space-xl) 0; }
+.figure .value { font-family: var(--leonardo-place-name-font-family); font-size: var(--leonardo-place-name-font-size); line-height: var(--leonardo-place-name-line-height); font-weight: var(--leonardo-place-name-font-weight); color: var(--leonardo-chart); }
+.figure .label { font-weight: 600; }
+.figure .meta { margin-top: var(--leonardo-space-xs); }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--leonardo-space-l); }
+.cols > * { min-width: 0; }
+.cols > figure { margin: var(--leonardo-space-s) 0; }
+
+figure { margin: var(--leonardo-space-m) 0; }
+figcaption { margin-top: var(--leonardo-space-s); }
+.chart-title { font-weight: 600; margin-bottom: var(--leonardo-space-xs); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--leonardo-space-xs) var(--leonardo-space-m); color: var(--leonardo-text-secondary); margin-bottom: var(--leonardo-space-s); }
+.legend span::before { content: ""; display: inline-block; width: var(--leonardo-space-s); height: var(--leonardo-space-s); border-radius: 2px; margin-right: var(--leonardo-space-xs); background: var(--c); }
+svg.chart { display: block; width: 100%; height: auto; overflow: visible; }
+
+table { border-collapse: collapse; width: 100%; margin: var(--leonardo-space-s) 0; }
+th, td { text-align: left; padding: var(--leonardo-space-xs) var(--leonardo-space-s) var(--leonardo-space-xs) 0; border-bottom: 1px solid var(--leonardo-stroke-subtle); vertical-align: top; }
+td.r, th.r { text-align: right; }
+
+.shot { border: 1px solid var(--leonardo-stroke-subtle); border-radius: var(--leonardo-radius-s); display: block; width: 100%; height: auto; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--leonardo-space-m); }
+.pair figure { margin: 0; }
+.steps { counter-reset: step; list-style: none; padding: 0; }
+.steps li { counter-increment: step; position: relative; padding-left: var(--leonardo-space-l); }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 0; font-weight: 600; color: var(--leonardo-chart); }
+.kbd { font: inherit; border: 1px solid var(--leonardo-stroke-subtle); border-bottom-width: 2px; border-radius: var(--leonardo-radius-s); padding: 0 var(--leonardo-space-xs); white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<!-- ============================== Seite 1 ============================== -->
+<section class="page">
+  <header class="top">
+    <img src="assets/1.2.0.0/datasheet/upinblue-wordmark.png" alt="up in blue">
+    <div class="meta">Technisches Datenblatt<br>1. Dezember 2026 · Upgrade von 1.1.2.0</div>
+  </header>
+
+  <h1>ScanMe 1.2.0.0</h1>
+  <p class="lead" style="margin-top: var(--leonardo-space-m)">
+    ScanMe trennt gescannte Papierstapel an ihren Barcodes in Dokumente, benennt sie nach dem Barcode und legt
+    sie in einem Ordner, in SharePoint oder im SAP-Archiv ab. Version 1.2.0.0 verteilt die Verarbeitung jeder
+    Seite auf die Prozessorkerne des Arbeitsplatzes und legt einen Stapel dadurch drei- bis viermal so schnell ab.
+    Lange Stapel lassen sich als eine Zeile pro Dokument ansehen. Wie Papier getrennt, benannt, abgelegt und
+    hochgeladen wird, ist unverändert.
+  </p>
+
+  <div class="figures">
+    <div class="figure">
+      <div class="value">3,4×</div>
+      <div class="label">schneller bei 300 dpi</div>
+      <div class="meta num">153 → 517 Seiten pro Minute</div>
+    </div>
+    <div class="figure">
+      <div class="value">3,9×</div>
+      <div class="label">schneller bei 600 dpi</div>
+      <div class="meta num">63 → 247 Seiten pro Minute</div>
+    </div>
+    <div class="figure">
+      <div class="value">7–9 von 16</div>
+      <div class="label">Threads arbeiten beim Scannen</div>
+      <div class="meta num">vorher 1,2 von 16</div>
+    </div>
+  </div>
+
+  <h2>Durchsatz: jede Seite auf allen Kernen</h2>
+  <p>
+    Bevor eine Seite im Fenster erscheint, läuft sie durch eine feste Kette: Bildkorrekturen, Leerseitenerkennung,
+    Schreiben in ihre Datei, Barcode-Erkennung in zwei Durchgängen und das Vorschaubild. Bis 1.1.2.0 lief diese
+    Kette für jede Seite auf einem einzigen Thread. Der Einzug wartete auf sie, während der übrige Prozessor
+    nichts zu tun hatte. In 1.2.0.0 arbeiten mehrere Seiten gleichzeitig, und jede einzelne braucht weniger Arbeit.
+  </p>
+
+  <figure>
+    <div class="chart-title">Seiten pro Minute auf einem Arbeitsplatz mit 16 Threads</div>
+    <div class="legend"><span style="--c: var(--before)">1.1.2.0</span><span style="--c: var(--after)">1.2.0.0</span></div>
+    <svg class="chart" id="c-throughput" role="img" aria-labelledby="c-throughput-desc"></svg>
+    <figcaption id="c-throughput-desc">
+      Gemessen an echten Unterlagen eines Kunden: Prozessauftragspapiere (22 Seiten, 300 dpi), Belege mit
+      Barcodes (4 Seiten, 300 dpi) und ein Dokument mit 600 dpi (8 Seiten). Die gestrichelte Linie ist ein
+      Duplex-Einzug mit 60 Blatt pro Minute, also 120 Bildern pro Minute: Version 1.1.2.0 kam bei 300 dpi
+      knapp nicht mit, bei 600 dpi nur halb.
+    </figcaption>
+  </figure>
+
+  <p class="note">
+    Messaufbau: Release-Build, Intel Core i5-14400 (10 Kerne, 16 Threads), Windows 11. Gemessen wird die
+    gesamte Nachbearbeitung einer Seite, Seite für Seite, so wie der Scannertreiber sie anstößt. Die Zahlen sind
+    also die Zeit, auf die ein Einzug tatsächlich wartet.
+  </p>
+
+  <h3>Warum mehr Threads allein nicht gereicht hätten</h3>
+  <p>
+    Zwei Schritte der Kette verkleinern das Bild: die zweite Barcode-Erkennung auf einer Kopie mit 60 % Größe
+    und das Vorschaubild. Beide liefen über GDI+, die Grafikbibliothek von Windows. GDI+ führt jedes
+    interpolierte <code>DrawImage</code> im ganzen Prozess nacheinander aus. Gemessen mit eigenen Quell- und
+    Zielbildern pro Thread verkleinern acht Threads nicht schneller als einer, und zwar bei jeder Bildgröße bis
+    hinunter zu 128 × 128 Pixeln. Das sind 48 KB, die in den L1-Cache passen; an der Speicherbandbreite kann es
+    also nicht liegen. Mit GDI+ in der Kette wurde der Barcode-Schritt auf acht Threads nur 1,8-mal schneller,
+    das Vorschaubild gar nicht. Diese Sperre zu entfernen war die Voraussetzung für alles andere.
+  </p>
+
+  <footer class="folio"><span>ScanMe 1.2.0.0 · Technisches Datenblatt</span><span>1</span></footer>
+</section>
+
+<!-- ============================== Seite 2 ============================== -->
+<section class="page">
+  <h3 style="margin-top:0">Was sich geändert hat</h3>
+  <ol class="steps">
+    <li><strong>Ein eigener Resampler statt GDI+.</strong> Bikubisch (Catmull-Rom), getrennt nach Zeilen und
+      Spalten und in Streifen über die Kerne verteilt. Beim Verkleinern wird der Filter breiter, damit er das
+      Druckrauschen zwischen den Strichen eines Barcodes ausmittelt; genau davon lebt der zweite
+      Erkennungsdurchgang. Tests vergleichen das Ergebnis Byte für Byte mit einer einfachen Referenzimplementierung.</li>
+    <li><strong>Weniger Arbeit pro Seite.</strong> Die Helligkeitsmatrix einer Seite wird einmal statt dreimal
+      aufgebaut, die verkleinerte Kopie filtert einen Kanal statt drei, und eine Seite ohne Barcode wird nicht
+      mehr zweimal durchsucht.</li>
+    <li><strong>Seiten parallel, Reihenfolge fest.</strong> Mehrere Seiten werden gleichzeitig verarbeitet, die
+      Ergebnisse aber strikt in Scan-Reihenfolge weitergegeben. Davon hängen die Trennung in Dokumente und die
+      Zuordnung von Vorder- und Rückseiten ab. Wie viele Seiten gleichzeitig in Arbeit sind, begrenzt ScanMe nach
+      Bytes, nicht nach Seitenzahl: eine Seite mit 300 dpi belegt 26 MB, eine mit 600 dpi 104 MB. Ist die Grenze
+      erreicht, wartet der Scanner, statt den Arbeitsspeicher zu füllen. Auf Rechnern mit zu wenigen Kernen läuft
+      jede Seite wie bisher direkt durch.</li>
+  </ol>
+
+  <div class="cols">
+    <figure>
+      <div class="chart-title">Woher der Gewinn kommt</div>
+      <div class="legend"><span style="--c: var(--before)">1.1.2.0</span><span style="--c: var(--after)">1.2.0.0, ein Thread</span><span style="--c: var(--after-2)">1.2.0.0, 16 Threads</span></div>
+      <svg class="chart" id="c-split" role="img" aria-labelledby="c-split-desc"></svg>
+      <figcaption id="c-split-desc">Millisekunden pro Seite, weniger ist besser. Mit einem Thread zeigt sich,
+        was die geringere Arbeit pro Seite bringt (1,5× bis 2,8×); der Rest kommt von den Kernen.</figcaption>
+    </figure>
+    <figure>
+      <div class="chart-title">Barcode-Erkennung allein</div>
+      <div class="legend"><span style="--c: var(--before)">1.1.2.0</span><span style="--c: var(--after)">1.2.0.0</span></div>
+      <svg class="chart" id="c-barcode" role="img" aria-labelledby="c-barcode-desc"></svg>
+      <figcaption id="c-barcode-desc">Millisekunden pro Seite, weniger ist besser. Erkannt werden dieselben
+        Barcodes in derselben Reihenfolge.</figcaption>
+    </figure>
+  </div>
+
+  <div class="cols">
+    <figure>
+      <div class="chart-title">Ausgelastete Threads während eines Scans</div>
+      <div class="legend"><span style="--c: var(--before)">1.1.2.0</span><span style="--c: var(--after)">1.2.0.0</span></div>
+      <svg class="chart" id="c-threads" role="img" aria-labelledby="c-threads-desc"></svg>
+      <figcaption id="c-threads-desc">Mittlere Zahl gleichzeitig arbeitender Threads, von 16 vorhandenen.</figcaption>
+    </figure>
+    <figure>
+      <div class="chart-title">Ältere Arbeitsplätze profitieren auch</div>
+      <div class="legend"><span style="--c: var(--before)">1.1.2.0</span><span style="--c: var(--after)">1.2.0.0</span></div>
+      <svg class="chart" id="c-older" role="img" aria-labelledby="c-older-desc"></svg>
+      <figcaption id="c-older-desc">Seiten pro Minute, wenn ScanMe nur 2 oder 4 Threads hat. Auf keiner
+        Konfiguration ist 1.2.0.0 langsamer.</figcaption>
+    </figure>
+  </div>
+
+  <h3>Was es kostet</h3>
+  <p>
+    Die Arbeit wird verteilt, nicht nur verringert: Pro Seite braucht ScanMe 66 bis 88 % mehr Prozessorzeit, für
+    die Parallelisierung selbst und für den genaueren Resampler. Der Tausch ist bewusst gewählt, denn ein
+    Scan-Arbeitsplatz hat während des Einzugs nichts anderes zu tun.
+  </p>
+  <table>
+    <thead><tr><th>Dokument</th><th class="r">CPU-Zeit pro Seite, 1.1.2.0</th><th class="r">CPU-Zeit pro Seite, 1.2.0.0</th><th class="r">Wartezeit pro Seite</th></tr></thead>
+    <tbody>
+      <tr><td>Prozessauftragspapiere, 300 dpi</td><td class="r">479 ms</td><td class="r">831 ms</td><td class="r">392 → 116 ms</td></tr>
+      <tr><td>Dokument mit 600 dpi</td><td class="r">1.186 ms</td><td class="r">2.230 ms</td><td class="r">946 → 243 ms</td></tr>
+    </tbody>
+  </table>
+
+  <footer class="folio"><span>ScanMe 1.2.0.0 · Technisches Datenblatt</span><span>2</span></footer>
+</section>
+
+<!-- ============================== Seite 3 ============================== -->
+<section class="page">
+  <h3 style="margin-top:0">Was gleich bleibt</h3>
+  <ul>
+    <li><strong>Die Reihenfolge.</strong> Seiten erreichen Fenster, Dokumenttrennung und Archiv in der Reihenfolge,
+      in der sie gescannt wurden. Automatische Tests verwürfeln die Bearbeitungszeiten absichtlich und prüfen, dass
+      die Reihenfolge hält, dass eine verworfene Leerseite die übrigen nicht verschiebt und dass nie mehr Seiten
+      gleichzeitig im Speicher sind, als die Grenze erlaubt.</li>
+    <li><strong>Die Barcode-Ergebnisse.</strong> Seite für Seite an den Musterdokumenten des Kunden geprüft:
+      35 Seiten in je drei Erkennungseinstellungen, 109 erfasste Werte samt ihrer Reihenfolge, vorher und nachher
+      identisch. Die Reihenfolge zählt, weil sie bestimmt, welcher Barcode der primäre ist und was
+      <code>$(barcode:1)</code> und <code>$(barcode:2)</code> in Dateinamen bedeuten.</li>
+    <li><strong>Die Dateien.</strong> PDF-Ausgabe, Dateinamen, SharePoint-Ordner und SAP-Objektschlüssel entstehen
+      wie bisher. Kein Profil muss angepasst werden.</li>
+  </ul>
+
+  <h3>Sichtbar im Alltag</h3>
+  <ul>
+    <li><strong>Sauberere Vorschaubilder.</strong> Feine Schrift und linierte Tabellen erscheinen etwas weicher und
+      ohne die Treppenstufen der bisherigen Skalierung.</li>
+    <li><strong>Die Konsole nennt, was jede Seite gekostet hat:</strong> ihre Größe und die Zeit jedes Schritts.
+      Eine Meldung „das Scannen ist langsam“ lässt sich so mit den Zahlen des betroffenen Rechners beantworten.
+      Sie meldet auch, wenn eine Seite als leer erkannt und verworfen wurde. Das geschah bisher stillschweigend und
+      sah genauso aus wie ein Blatt, das der Einzug nicht gegriffen hat.</li>
+  </ul>
+
+  <h2 style="margin-top: var(--leonardo-space-xl)">Dokumente als Zeilen</h2>
+  <p>
+    Im gewohnten Raster brechen die Seiten eines Dokuments in mehrere Reihen um. Bei einigen hundert Seiten zeigt
+    ein Bildschirm damit weniger als ein Dokument. In der neuen Ansicht ist jedes Dokument eine Zeile, die sich
+    für sich allein seitlich scrollen lässt; ein Bildschirm zeigt mehrere Dokumente samt Überschrift.
+  </p>
+  <div class="pair">
+    <figure>
+      <img class="shot" src="assets/1.2.0.0/datasheet/grid-canvas.png" alt="Rasteransicht: die Seiten des ersten Dokuments füllen den Bildschirm, das zweite beginnt am unteren Rand.">
+      <figcaption><strong>Raster.</strong> Ein Stapel mit 200 Seiten in 8 Dokumenten: Das erste Dokument (18 Seiten)
+        füllt den Bildschirm, das zweite beginnt am unteren Rand.</figcaption>
+    </figure>
+    <figure>
+      <img class="shot" src="assets/1.2.0.0/datasheet/lanes-canvas.png" alt="Zeilenansicht: vier Dokumente untereinander, jedes als eine Zeile von Seiten.">
+      <figcaption><strong>Zeilen.</strong> Derselbe Stapel bei gleicher Fenstergröße und gleichem Zoom: vier
+        Dokumente untereinander, jedes mit seiner Überschrift und einer eigenen Bildlaufleiste.</figcaption>
+    </figure>
+  </div>
+
+  <footer class="folio"><span>ScanMe 1.2.0.0 · Technisches Datenblatt</span><span>3</span></footer>
+</section>
+
+<!-- ============================== Seite 4 ============================== -->
+<section class="page">
+  <h3 style="margin-top:0">So wird die Ansicht eingeschaltet</h3>
+  <div class="cols" style="grid-template-columns: 1fr 1.3fr; align-items: start">
+    <figure style="margin-top: 0">
+      <img class="shot" src="assets/1.2.0.0/datasheet/toggle.png" alt="Die Schaltflächen in der unteren Ecke des Seitenbereichs; die rechte, für Dokumente als Zeilen, ist eingeschaltet.">
+      <figcaption>Die Schaltflächen in der unteren Ecke des Seitenbereichs. Ganz rechts, eingeschaltet:
+        „Jedes Dokument als eine Zeile anzeigen“, neben der Schaltfläche für die Seitenzahlen.</figcaption>
+    </figure>
+    <div>
+      <p>Mit der Schaltfläche neben „Seitenzahlen anzeigen“ oder in den <strong>Einstellungen</strong> mit
+        <strong>Jedes Dokument als eine Zeile anzeigen</strong>. Beides ist dieselbe Einstellung. Sie ist
+        <strong>standardmäßig aus</strong>, nach dem Update ändert sich also nichts, bis jemand sie einschaltet.
+        Beim Umschalten bleiben die Auswahl und der gerade sichtbare Teil des Stapels erhalten.</p>
+    </div>
+  </div>
+
+  <h3>Eine Zeile scrollen</h3>
+  <figure style="margin-top: 0">
+    <img class="shot" src="assets/1.2.0.0/datasheet/row-scroll.png" alt="Eine Dokumentzeile, ans Ende gescrollt; unter dem Mauszeiger ist ihre Bildlaufleiste breit dargestellt.">
+    <figcaption>Ein Dokument mit 18 Seiten, ans Ende gescrollt. Liegt der Mauszeiger über der Zeile, wird ihre
+      Bildlaufleiste breiter und zeigt ihre Spur; ein Klick in die Spur blättert um eine Bildschirmbreite. An einem
+      Rand, hinter dem es weitergeht, laufen die Seiten aus, damit eine halb abgeschnittene Seite nicht wie das Ende
+      der Zeile aussieht.</figcaption>
+  </figure>
+  <ul>
+    <li><span class="kbd">Umschalt</span> + Mausrad, ein seitliches Mausrad, eine Wischgeste auf dem Touchpad oder
+      dem Touchscreen über der Zeile, oder die Bildlaufleiste der Zeile.</li>
+    <li>Auf dem Touchscreen scrollt eine seitliche Wischgeste nur die Zeile unter dem Finger und verschiebt keine
+      Seite. Eine senkrechte Geste scrollt den ganzen Bereich.</li>
+  </ul>
+
+  <h3>Alles andere wie im Raster</h3>
+  <ul>
+    <li><strong>Seiten zwischen Dokumenten ziehen:</strong> Auf der linken Hälfte einer Seite abgelegt, gehören
+      die gezogenen Seiten zu deren Dokument, auf der rechten Hälfte der Seite davor zu jenem. Hinter das Ende einer
+      Zeile abgelegt, landen sie hinter der letzten Seite. Die Regel ist dieselbe wie im Raster.</li>
+    <li><strong>Tastatur:</strong> Pfeil links und rechts laufen entlang der Zeile, Pfeil hoch und runter wechseln
+      zum Dokument darüber oder darunter. <span class="kbd">Strg</span>+<span class="kbd">Bild ↑</span> /
+      <span class="kbd">Bild ↓</span> springen von Dokument zu Dokument.</li>
+    <li><strong>Einklappen, Auswahl und Befehle der Symbolleiste</strong> wirken wie im Raster.</li>
+    <li><strong>Seiten ohne Dokument</strong>, etwa importierte Dateien, brechen in Reihen um, die ins Fenster
+      passen, wie im Raster.</li>
+    <li><strong>Bildschirmleser</strong> lesen jede Seite als „Seite 2 von 5, 4711021.pdf“ vor und jedes Dokument
+      als Gruppe, die sich ein- und ausklappen lässt; das Ein- und Ausklappen selbst wird angesagt.</li>
+    <li><strong>Sprachen mit Schreibrichtung von rechts nach links</strong> laufen auch in den Zeilen von rechts
+      nach links.</li>
+  </ul>
+
+  <h3>Für Administratoren</h3>
+  <p>In der Datei <code>appsettings.xml</code> neben <code>ScanMe.exe</code> legt
+    <code>&lt;ShowDocumentLanes mode="override"&gt;true&lt;/ShowDocumentLanes&gt;</code> die Zeilenansicht für alle
+    Benutzer fest, <code>false</code> schaltet sie für alle ab. Die Schaltfläche wird dann nicht angezeigt, und das
+    Kontrollkästchen in den Einstellungen ist gesperrt.</p>
+
+  <footer class="folio"><span>ScanMe 1.2.0.0 · Technisches Datenblatt</span><span>4</span></footer>
+</section>
+
+<!-- ============================== Seite 5 ============================== -->
+<section class="page">
+  <h2>Weitere Neuerungen</h2>
+  <div class="cols" style="grid-template-columns: 1.6fr 1fr; align-items: start">
+    <div>
+      <h4 style="margin-top:0">Dokumente einklappen</h4>
+      <p>Ein eingeklapptes Dokument erscheint als ein Stapel aus seiner ersten Seite; die Überschrift nennt weiter die
+        Seitenzahl. <strong>Alle Dokumente einklappen</strong> lässt ein Bild pro Dokument übrig, die Übersicht über
+        einen langen Stapel. Erreichbar über das Zeichen in der Überschrift, das Menü <strong>Dokument</strong>,
+        das Kontextmenü oder <span class="kbd">Alt</span>+<span class="kbd">Umschalt</span>+<span class="kbd">-</span>.
+        Löschen, Drehen oder Ziehen des Stapels wirkt auf das ganze Dokument. Optional:
+        <strong>Archivierte Dokumente automatisch einklappen</strong>.</p>
+
+      <h4>Zwischen Dokumenten springen</h4>
+      <p>Ein Klick auf ein Dokument in der Liste bringt seine Überschrift ins Bild;
+        <span class="kbd">Strg</span>+<span class="kbd">Bild ↑</span> / <span class="kbd">Bild ↓</span> gehen
+        von Dokument zu Dokument.</p>
+
+      <h4>Einfügen, wo es hingehört</h4>
+      <p>Eingefügte Seiten landen direkt hinter der Auswahl und gehören zu deren Dokument, statt am Ende des
+        Fensters zu erscheinen.</p>
+
+      <h4>Dokument hier trennen · Mit vorherigem Dokument verbinden</h4>
+      <p>Im neuen Menü <strong>Dokument</strong>, im Kontextmenü und über
+        <span class="kbd">Strg</span>+<span class="kbd">Umschalt</span>+<span class="kbd">T</span> /
+        <span class="kbd">M</span>. Damit lässt sich ein Stapel trennen, bei dem ein Trennblatt fehlte, oder ein
+        Dokument wieder anfügen, das fälschlich getrennt wurde. Die Kennzeichnung folgt den Seiten: Die Hälfte mit
+        dem Deckblatt behält die Auftragsnummer.</p>
+    </div>
+    <figure style="margin-top: 0">
+      <img class="shot" src="assets/1.2.0.0/datasheet/collapsed.png" alt="Zwei eingeklappte Dokumente, jeweils als Stapel ihrer ersten Seite unter einer Überschrift mit der Seitenzahl.">
+      <figcaption>Eingeklappte Dokumente: ein Stapel pro Dokument, die Überschrift nennt weiter „18 Seiten“.</figcaption>
+    </figure>
+  </div>
+
+  <h4>Das Fenster sagt, was der Stapel gerade tut</h4>
+  <p>Eine Zeile über der Dokumentliste nennt den Stand, zum Beispiel „Dokument 4 von 16: 4714.pdf wird an SAP
+    ArchiveLink übertragen...“, und die Liste nennt den Schritt jedes Dokuments. Eine Folge von Dokumenten zeigt eine
+    Benachrichtigung („16 PDF-Dateien gespeichert.“) statt einer Karte pro Dokument. Fehler bekommen weiterhin
+    jeweils eine eigene Karte. Eine ausgegraute Schaltfläche <strong>Dokumente hochladen</strong> sagt beim Darauf­zeigen,
+    warum sie ausgegraut ist.</p>
+
+  <h2 style="margin-top: var(--leonardo-space-xl)">Behobener Fehler</h2>
+  <p><strong>Benachrichtigungen „Speichern ...“ bleiben nicht mehr stehen.</strong> Wurde ein Dokument so schnell
+    in einen lokalen Ordner geschrieben, dass seine Benachrichtigung noch gar nicht erschienen war, wurde sie
+    trotzdem angezeigt und verschwand nie wieder, neben Dokumenten, die bereits „Lokal abgelegt.“ meldeten. Ein
+    Scan mehrerer Dokumente konnte so einen ganzen Stapel davon hinterlassen, der die Schaltflächen in der Ecke des
+    Seitenbereichs aus dem Fenster schob. Falsch war nur die Benachrichtigung; die Dateien wurden korrekt geschrieben.</p>
+
+  <footer class="folio"><span>ScanMe 1.2.0.0 · Technisches Datenblatt</span><span>5</span></footer>
+</section>
+
+<!-- ============================== Seite 6 ============================== -->
+<section class="page">
+  <h2>Verbesserungen</h2>
+  <p><strong>Neues Erscheinungsbild nach Leonardo, der Gestaltungssprache von up in blue.</strong> Markenblau für
+    die Hauptaktion und die Auswahl, ruhigere, leicht bläuliche Grautöne für alles andere, größere
+    Bereichsüberschriften und ein einheitliches Abstandsraster. Windows-Kontrastdesigns werden berücksichtigt. Ein
+    abgelegtes Dokument behält ein neutrales Häkchen, damit ein fehlgeschlagenes oder zurückgehaltenes Dokument
+    auffällt. Einen Barcode entfernt eine richtige Schaltfläche statt eines kleinen „×“, und Anzahlen lauten
+    „1 Seite“ / „4 Seiten“.</p>
+  <p><strong>Die Symbolleiste folgt der Arbeit.</strong> Alle Tastenkürzel funktionieren wie bisher, und
+    Schaltflächen, die ein Administrator ausgeblendet hat, bleiben ausgeblendet.</p>
+  <table>
+    <thead><tr><th>Befehl</th><th>Jetzt</th></tr></thead>
+    <tbody>
+      <tr><td>Scannen, Importieren</td><td>am Anfang der Symbolleiste</td></tr>
+      <tr><td>Dokumente hochladen, PDF speichern</td><td>direkt danach</td></tr>
+      <tr><td>Bild, Drehen, Nach oben/Nach unten, Neu ordnen, Dokument</td><td>in der Mitte, die Befehle zum Korrigieren</td></tr>
+      <tr><td>Bilder speichern, PDF per E-Mail, Drucken, OCR, Konsole</td><td>unter <strong>Mehr</strong> (…)</td></tr>
+      <tr><td>Einstellungen</td><td>Zahnrad am Ende der Symbolleiste</td></tr>
+      <tr><td>Profile</td><td>im Menü <strong>Scannen</strong>, „Profile verwalten...“</td></tr>
+      <tr><td>Sprache, Info</td><td>in den <strong>Einstellungen</strong></td></tr>
+    </tbody>
+  </table>
+  <p><strong>Das Fenster zeigt, was gerade passiert ist.</strong> Ein neues Dokument bekommt für zwei Sekunden
+    einen kurzen blauen Balken, ein gerade abgelegtes zeigt sein Häkchen kurz in Grün, entfernte Dokumente blenden
+    aus. Bildschirmleser sagen jedes neue Dokument an. Mit ausgeschalteten Animationseffekten in Windows bleibt es
+    bei einer kurzen Überblendung, und ein Klick in die Dokumentliste beendet jede Bewegung sofort.</p>
+  <p>Der Info-Dialog zeigt das Logo von up in blue.</p>
+
+  <h2 style="margin-top: var(--leonardo-space-m)">Systemvoraussetzungen</h2>
+  <table>
+    <tbody>
+      <tr><td style="width: 35mm"><strong>Betriebssystem</strong></td><td>Windows 10 Version 1809 (Build 17763) oder neuer, 64 Bit; Windows 11 wird unterstützt</td></tr>
+      <tr><td><strong>Laufzeit</strong></td><td>keine separate .NET-Installation, die Laufzeit ist enthalten</td></tr>
+      <tr><td><strong>Scanner</strong></td><td>WIA, TWAIN oder ESCL (Netzwerk); der 32-Bit-TWAIN-Worker wird mitinstalliert</td></tr>
+      <tr><td><strong>Speicherplatz</strong></td><td>etwa 250 MB</td></tr>
+      <tr><td><strong>Prozessor</strong></td><td>läuft auf jedem unterstützten Rechner; der Durchsatz steigt mit der Zahl der Kerne (Seiten 1 und 2)</td></tr>
+      <tr><td><strong>SharePoint</strong></td><td>App-Registrierung in Microsoft Entra ID (Mandant, Client-ID, Geheimnis) mit Zugriff auf die Zielsite</td></tr>
+      <tr><td><strong>SAP</strong></td><td>erreichbarer ArchiveLink-Endpunkt und Archiv-ID</td></tr>
+    </tbody>
+  </table>
+
+  <div class="cols" style="margin-top: var(--leonardo-space-l)">
+    <div>
+  <h3 style="margin-top:0">Update</h3>
+  <p>Über die vorhandene Version installieren; Profile und Einstellungen bleiben erhalten. Nichts in dieser Version
+    ändert, wie ein vorhandenes Profil scannt, trennt, ablegt oder hochlädt, kein Profil muss angepasst werden. Die
+    Zeilenansicht bleibt aus, bis sie eingeschaltet wird.</p>
+
+    </div>
+    <div>
+  <h3 style="margin-top:0">Lizenz</h3>
+  <p>ScanMe ist freie Software unter der GNU General Public License, Version 2 oder später. Es baut auf NAPS2 auf
+    (Copyright 2009–2025 NAPS2 Contributors). Der vollständige Quellcode liegt dem Release bei und ist unter
+    github.com/upinblue/ScanMeX verfügbar.</p>
+
+    </div>
+  </div>
+  <footer class="folio"><span>ScanMe 1.2.0.0 · Technisches Datenblatt</span><span>6</span></footer>
+</section>
+
+<script>
+/* Horizontal bar charts: one row per bar, every bar labelled with its value (the light series is
+   below 3:1 against white, so the number, not the colour, carries the reading). */
+const css = getComputedStyle(document.documentElement);
+const col = n => css.getPropertyValue(n).trim();
+const de = v => v.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+const px = n => parseFloat(css.getPropertyValue(n)) * parseFloat(getComputedStyle(document.documentElement).fontSize);
+const META = px('--leonardo-meta-font-size'), BODY = px('--leonardo-body-font-size');
+
+function bars(id, { groups, max, unit = '', ref = null, labelW = 150, barH = 14, gap = 3, groupGap = 14 }) {
+  const svg = document.getElementById(id);
+  // Drawn at the size it is shown, so the labels are the type roles' sizes and not scaled.
+  const width = svg.getBoundingClientRect().width;
+  const ns = 'http://www.w3.org/2000/svg';
+  const el = (t, a, text) => { const e = document.createElementNS(ns, t); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  const plotX = labelW, plotW = width - labelW - 70;
+  const sx = v => plotX + v / max * plotW;
+  let y = 0;
+  const refGroup = document.createElementNS(ns, 'g'); svg.appendChild(refGroup);
+  for (const g of groups) {
+    const gh = g.bars.length * barH + (g.bars.length - 1) * gap;
+    el('text', { x: 0, y: y + gh / 2 + 4.5, 'font-size': META, fill: col('--leonardo-text-primary') }, g.label);
+    if (g.sub) el('text', { x: 0, y: y + gh / 2 + 4.5 + META * 1.3, 'font-size': META, fill: col('--leonardo-text-tertiary') }, g.sub);
+    g.bars.forEach((b, i) => {
+      const by = y + i * (barH + gap), w = Math.max(2, sx(b.v) - plotX);
+      // 4px rounded data end, square at the baseline
+      el('path', { d: `M${plotX},${by} h${w - 4} a4,4 0 0 1 4,4 v${barH - 8} a4,4 0 0 1 -4,4 h${-(w - 4)} z`, fill: col(b.c) });
+      let lx = plotX + w + 6;
+      if (ref && lx < sx(ref.v) && lx + 90 > sx(ref.v)) lx = sx(ref.v) + 6;
+      el('text', { x: lx, y: by + barH / 2 + 4, 'font-size': META, fill: b.strong ? col('--leonardo-text-primary') : col('--leonardo-text-secondary'), 'font-weight': b.strong ? 600 : 400, stroke: col('--leonardo-surface'), 'stroke-width': 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, de(b.v) + unit);
+    });
+    y += gh + groupGap;
+  }
+  const h = y - groupGap;
+  el('line', { x1: plotX, x2: plotX, y1: -4, y2: h + 4, stroke: col('--leonardo-stroke-strong'), 'stroke-width': 1 });
+  if (ref) {
+    const rx = sx(ref.v);
+    const line = document.createElementNS(ns, 'line');
+    for (const [k, v] of Object.entries({ x1: rx, x2: rx, y1: -4, y2: h + 4, stroke: col('--leonardo-stroke-strong'), 'stroke-width': 1, 'stroke-dasharray': '3 3' })) line.setAttribute(k, v);
+    refGroup.appendChild(line);
+    el('text', { x: rx + 4, y: h + 16, 'font-size': META, fill: col('--leonardo-text-tertiary') }, ref.label);
+  }
+  const H = h + (ref ? 22 : 6);
+  svg.setAttribute('viewBox', `0 -6 ${width} ${H + 6}`);
+}
+const B = (v, strong) => ({ v, c: '--before' });
+const A = (v) => ({ v, c: '--after', strong: true });
+
+bars('c-throughput', {
+  max: 540, unit: ' Seiten/min', labelW: 190,
+  ref: { v: 120, label: '60-ppm-Duplex-Einzug: 120 Bilder/min' },
+  groups: [
+    { label: 'Prozessauftragspapiere', sub: '300 dpi · 3,4×', bars: [B(153), A(517)] },
+    { label: 'Belege mit Barcodes', sub: '300 dpi · 2,7×', bars: [B(151), A(402)] },
+    { label: 'Dokument mit 600 dpi', sub: '600 dpi · 3,9×', bars: [B(63), A(247)] },
+  ]
+});
+bars('c-split', {
+  max: 1000, unit: ' ms', labelW: 140, barH: 11,
+  groups: [
+    { label: 'Prozessaufträge', sub: '300 dpi', bars: [B(392), { v: 263, c: '--after' }, { v: 116, c: '--after-2', strong: true }] },
+    { label: 'Belege', sub: '300 dpi', bars: [B(396), { v: 266, c: '--after' }, { v: 149, c: '--after-2', strong: true }] },
+    { label: 'Dokument', sub: '600 dpi', bars: [B(946), { v: 342, c: '--after' }, { v: 243, c: '--after-2', strong: true }] },
+  ]
+});
+bars('c-barcode', {
+  max: 600, unit: ' ms', labelW: 110, barH: 12,
+  groups: [
+    { label: '300 dpi', bars: [B(227), A(122)] },
+    { label: '600 dpi', bars: [B(574), A(99)] },
+  ]
+});
+bars('c-threads', {
+  max: 16, unit: ' von 16', labelW: 140, barH: 12,
+  groups: [
+    { label: 'Prozessaufträge', sub: '300 dpi', bars: [B(1.2), A(7.2)] },
+    { label: 'Dokument', sub: '600 dpi', bars: [B(1.3), A(9.2)] },
+  ]
+});
+bars('c-older', {
+  max: 200, unit: '', labelW: 140, barH: 10, groupGap: 12,
+  groups: [
+    { label: '2 Threads', sub: '300 dpi · 1,1×', bars: [B(136), A(153)] },
+    { label: '2 Threads', sub: '600 dpi · 1,4×', bars: [B(55), A(75)] },
+    { label: '4 Threads', sub: '300 dpi · 1,3×', bars: [B(147), A(189)] },
+    { label: '4 Threads', sub: '600 dpi · 1,8×', bars: [B(62), A(110)] },
+  ]
+});
+</script>
+</body>
+</html>
